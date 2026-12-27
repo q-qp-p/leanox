@@ -91,7 +91,7 @@ earlier recommendation to do the reader first.
   run after an update writes the cache again. Evidence: suites rc=0; Lean
   224,592, Mathlib 833,255 (4.37) and 845,099 (4.38), 0 errors; random
   comparison with stock Lean, `inductive` at seeds 500000 (which found it)
-  and 900000, 2,000 cases, and six more families at 900000, 1,000 cases:
+  and 900000, 2,000 cases, and seven more families at 900000, 1,000 cases:
   0 differ. Same instructions and time as 0.3.3 (Lean export, 12 pairs).
 - `make kernel-fuzz` stops at slean's new family `numbers` (added
   2026-12-27): nothing in it reaches our recorder, so it tests nothing
