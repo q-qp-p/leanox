@@ -1,5 +1,12 @@
 # LeanOx development handoff
 
+**2026-12-27 resume point (0.3.4 released; user approved).** Built from
+e25c587: Mac in a clean clone, ARM Linux in the container
+leanox-linux-dev (mine, stopped), x86 Linux by CI run 52183349893. It corrects
+the wrongly refused inductive type below. Finished by an unattended
+script. Not done, and not yet asked for: the arena entry (still 0.3.3), a
+new edition of the guide, telling the Rat session about the release.
+
 ## Handoff for review, 2026-12-27
 
 Written for a reader who has not followed the work. Everything below this
@@ -12,9 +19,9 @@ product (decided 2026-12-20). The repository also runs Lean's own front end
 on a LeanOx runtime; that works, at 3.1 to 3.7 times stock Lean's time when
 last measured, and is no longer a target for speed.
 
-**State.** 0.3.3 is released. `main` is at 8fb200b; the working branch
-`checkpoint/simp-index` is ahead of it by notes and one fix, not yet
-released: the wrongly refused inductive type (below). The guide
+**State.** 0.3.4 is released. The working branch
+`checkpoint/simp-index` and `main` were level at 0.3.4, which fixes the wrongly refused
+inductive type (below). The guide
 (https://firstpair.org/read/leanox/) and the arena post
 (https://querygraph.ai/leanox-in-the-lean-kernel-arena/) are published.
 Nothing is running and nothing is uncommitted.
