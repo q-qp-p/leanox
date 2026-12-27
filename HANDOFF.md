@@ -1,5 +1,27 @@
 # LeanOx development handoff
 
+**2026-12-27 resume · Legacy conversion.** Evidence under
+`/tmp/leanox-astra.0fAz9v/`. Baseline 3144492. Shell 59168
+replays check2 (check2-hist.log and check2-arena.log). Reader
+and spine are uncommitted trials. Init A/B shell 61035 writes
+spine-init.log and spine-one.log. Next compare against check2,
+drop losing experiments and run the complete suites. No submission.
+
+## 2026-12-27 · Preserve legacy proof projections and conversion order
+
+The original build accepted the new Acc negative control. The first
+repair (conv) matches all 614 book histories including failure names
+and all 502 scored Arena cases (conv-hist.log, conv-arena.log).
+The anonymous Quot test still reports stack exhaustion after rejection.
+Legacy Lean export 184,136 declarations, zero errors. The repository's
+recursor_test caught a fuel regression when comparing two copies of a
+million-step iteration. The staged version recognizes copied lambda
+arguments structurally. That test and the new reader boundary test pass
+on check2. The first reader test had no declaration (tests.log), fixed
+by adding an axiom. Reproduce the conversion controls from test/ with
+`sh conversion37.sh ../_build/default/bin/main.exe`. The five cases share
+one prefix and come from the review's stock-checked 4.37 inputs.
+
 **2026-12-27 resume · Arena review.** No review jobs running. Baseline
 `ca2f12c` (checker as released in 0.3.4), published Arena `5a43965` (0.3.3).
 Mathlib 4.38.0-rc1 export, 838,926 declarations, zero errors. No kernel

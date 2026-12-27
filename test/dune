@@ -694,3 +694,8 @@
  (alias oracle)
  (deps ../lean-toolchain)
  (action (bash "%{exe:ir_expr_equal_test.exe} \"$(lean --print-libdir)\"")))
+
+(rule
+ (alias runtest)
+ (deps conversion37.sh (glob_files data/conversion37/*))
+ (action (run sh conversion37.sh %{bin:leanox})))

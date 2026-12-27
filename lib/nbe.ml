@@ -861,7 +861,9 @@ let field w s i v =
       arg w v (k.params + i)
   | _ -> -1
 let proj w s i v =
-  let r = field w s i v in
+  (* A legacy recursor inspects a proof as written. A projection of a
+     constructor proof is still a projection until reduction is requested. *)
+  let r = if w.renovated then field w s i v else -1 in
   if r >= 0 then r else intern w vproj s i v (is_open w v)
 
 (* Two terms, each in its environment, that are the same term once
@@ -1596,7 +1598,9 @@ and defeq_core w a b =
   (* Try congruence before unfolding a definition or firing a recursor.
      Two copies of the same step closure can otherwise force the entire
      recursion. A failed probe says nothing about the selected branch. *)
-  if same_head w a b && probe_args w a b then true else
+  if same_head w a b && (if w.renovated then probe_args w a b else copied_args w a b)
+  then true else
+  if projected w a b then true else
   let a' = whnf_core w a and b' = whnf_core w b in
   if a' <> a || b' <> b then defeq w a' b' else
   if not (surely_data w a) && is_prop w (type_of w a) then defeq w (type_of w a) (type_of w b) else
@@ -1615,6 +1619,29 @@ and is_eager w t =
     let f = node w (node w t 1) 1 in
     node w f 0 land 15 = S.const && node w f 1 = k
   end
+
+(* Compare matching projections before forcing the structures. When
+   both constructors are visible Lean compares the selected fields. *)
+and projected w x y =
+  not w.renovated && tag w x = vproj && tag w y = vproj &&
+  va w x = va w y && vb w x = vb w y && begin
+    let a = vc w x and b = vc w y in
+    let get = field w (va w x) (vb w x) in
+    let l = get a and r = get b in
+    if l >= 0 && r >= 0 then defeq w l r else defeq w a b
+  end
+
+(* Before 4.38, congruence by proof irrelevance can conceal a
+   recursor step. Only skip that step for copies of the same arguments.
+   Separately allocated lambdas are common in generated proofs. *)
+and copied_args w a b =
+  let rec loop i =
+    if i < 0 then true else
+    let x = arg w a i and y = arg w b i in
+    (x = y || (tag w x = vlam && tag w y = vlam &&
+      alike w (ref 256) (va w x) (vb w x) (vc w x) (va w y) (vb w y) (vc w y) 0))
+    && loop (i-1) in
+  loop (vc w a - 1)
 
 and same_head w a b =
   tag w a = vapp && tag w b = vapp && vc w a = vc w b && begin
@@ -1694,7 +1721,9 @@ and nat_offset w t s =
 and same_args w a b =
   let n = vc w a and ok = ref true and i = ref 0 in
   let h = va w a in
-  let mask = if tag w h = vconst then relevant w (va w h) n else -1 in
+  (* A shared expected proposition need not make two inferred
+     propositions compare equal under legacy conversion. *)
+  let mask = if w.renovated && tag w h = vconst then relevant w (va w h) n else -1 in
   while !ok && !i < n do
     if !i >= 30 || mask land (1 lsl !i) <> 0 then ok := defeq w (arg w a !i) (arg w b !i);
     incr i
@@ -1814,9 +1843,12 @@ and delta_loop w t s past =
         else if ds > dt then right ()
         else if same_head w t s
                 && (if dt > 0 && dt < max_int then untried w t s && (same_args w t s || (tried w t s; false))
-                    else probe_args w t s)
+                    else w.renovated && probe_args w t s)
         then true
-        else next (whnf_core w (unfold w t)) (whnf_core w (unfold w s)) past
+        else
+          let x = unfold w t and y = unfold w s in
+          projected w x y
+          || next (whnf_core w x) (whnf_core w y) past
       end
 
 and met_past w t s past =

@@ -145,8 +145,8 @@ and 23rd by instructions.
 **Next milestone · [Arena review 1](ASTRA-REVIEW1.md).** The local 0.3.4
 build matched all 502 scored answers, but on the BLean book's examples
 it accepted 15 files stock Lean 4.37 rejects and reported a different
-first failure on 23 more. First repair conversion and replay both books
-at 1 and 8 workers. Then measure application construction in the evaluator
+first failure on 23 more. The legacy conversion repair now agrees on both
+books at 1 and 8 workers. Next measure application construction in the evaluator
 and direct decoding into disjoint ranges of the frozen store. Compare
 each improvement on the same Mathlib export, including instruction cost
 and eight-worker elapsed time. The Arena entry stays at 0.3.3 for now.

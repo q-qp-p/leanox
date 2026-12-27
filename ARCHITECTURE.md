@@ -76,10 +76,20 @@ The design follows slean's separate term store, checker, build scheduling and re
 
 ## The evaluation kernel
 
-`leanox check` verifies definitions, theorems, opaque constants and axioms with [Nbe](lib/nbe.ml), a checker that evaluates instead of substituting. The design follows slean's evaluation kernel. The typing and conversion rules follow Lean's `type_checker.cpp`. [Review 1](ASTRA-REVIEW1.md) records known differences in 4.37 conversion. Inductive types, constructors and recursors go through it as well. The substitution checker in `type_checker.ml` handles quotient
+`leanox check` verifies definitions, theorems, opaque constants and axioms with [Nbe](lib/nbe.ml), a checker that evaluates instead of substituting. The design follows slean's evaluation kernel. The typing and conversion rules follow Lean's `type_checker.cpp`. The 4.37 distinctions found in [Review 1](ASTRA-REVIEW1.md) are tested in [conversion37](test/conversion37.sh). Inductive types, constructors and recursors go through it as well. The substitution checker in `type_checker.ml` handles quotient
 signatures and reconstructs recursor shapes when evaluation could erase
 syntax. The elaborator also uses this checker. For exports,
 `LEANOX_KERNEL=subst` selects it throughout.
+
+**Conversion before 4.38.** A recursor can eliminate a proof into
+data and inspect whether the proof is already a constructor. Leave
+projections intact until reduction asks for the field. Compare matching
+projections before forcing both structures. For an early congruence test
+on a definition or recursor, only identical arguments or structurally
+matching lambda closures suffice. In the ordinary delta loop regular
+definitions can compare arguments before unfolding. Abbreviations unfold
+first. Compare proof arguments too, since checking against one expected
+proposition does not ensure the two inferred propositions compare equal.
 
 **Two views of an export.** The child link in `Term.shape` and the
 expression in `Env.declaration` are type parameters. Elaboration needs
