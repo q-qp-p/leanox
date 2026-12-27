@@ -137,7 +137,10 @@ recursion refuses a declaration and no longer crashes, and exports from
 Lean 4.34 to 4.36 are read. LeanOx is in the arena since
 2026-12-25: 502 of 502 scored tests right; Mathlib in 21.6 s, 7th of 27 by
 time and 17th by instructions (1,051 G; aitp 238 G). 8 of the 21 s are
-reading the export.
+reading the export. By 2026-12-27 it is 11th of 31 by time with the same result.
+Checking alone (13.1 s) takes longer than the whole run of the four
+fastest that read the same file, so the next step proposed is to study
+their kernels before the reader (HANDOFF, "Handoff for review").
 
 ## Strategy for the front end (decided 2026-12-14)
 

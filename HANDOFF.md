@@ -1,16 +1,130 @@
 # LeanOx development handoff
 
-**2026-12-27 resume point (everything published; nothing running).** The
-code is that of 0.3.3; `main` is at 8fb200b. The arena post is live:
-https://querygraph.ai/leanox-in-the-lean-kernel-arena/. On the arena's
-board of 2026-12-27 00:57 UTC LeanOx has the same results, 502 of 502 and
-21.6 s on Mathlib, now 10th of 30 by time and 20th by instructions; our
-tables keep their date, 25 December. The Rat session's page
-https://rattle.fast/benchmarks/kernel-arena compares LeanOx with BLean and
-Orleans; its LeanOx part was reviewed against the source. The container
-leanox-arena on Morrobay is idle (43.4 GB) and stays: the user wants to
-keep it for now. Next, if the user agrees: the reading of exports (8.1 of
-21.3 s there), then the kernel's instructions.
+## Handoff for review, 2026-12-27
+
+Written for a reader who has not followed the work. Everything below this
+section is the older log, newest first.
+
+**What LeanOx is.** An independent checker for Lean, written in OxCaml: it
+reads Lean's compiled `.olean` files, or text exports (NDJSON), and checks
+every declaration with its own kernel on many threads. The kernel is the
+product (decided 2026-12-20). The repository also runs Lean's own front end
+on a LeanOx runtime; that works, at 3.1 to 3.7 times stock Lean's time when
+last measured, and is no longer a target for speed.
+
+**State.** 0.3.3 is released, and `lib/`, `bin/` and `bridge/` have not
+changed since. `main` is at 8fb200b; the working branch
+`checkpoint/simp-index` is ahead of it by notes only. The guide
+(https://firstpair.org/read/leanox/) and the arena post
+(https://querygraph.ai/leanox-in-the-lean-kernel-arena/) are published.
+Nothing is running and nothing is uncommitted.
+
+**The decision to review: where the next speed work goes.** These are the
+Lean Kernel Arena's results for its Mathlib export, 838,926 declarations,
+board of 2026-12-27 08:48 UTC, one run each:
+
+| Checker | Threads | Wall | CPU | Instructions | Peak memory |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pluplu (C++) | 8 | 7.5 s | 52 s | 272 G | 4.4 GB |
+| AITP (Rust) | 8 | 8.5 s | 50 s | 238 G | 0.9 GB |
+| slean (Rust) | 8 | 10.8 s | 81 s | 326 G | 3.8 GB |
+| BLean (Blood) | 8 | 11.1 s | 70 s | 468 G | 5.3 GB |
+| diesis (C#) | 8 | 13.5 s | 60 s | 86 G | 10.3 GB |
+| **LeanOx** | 8 | **21.6 s** | **132 s** | **1,051 G** | 5.1 GB |
+| lojok (Mojo) | 1 | 45.5 s | 45 s | 54 G | 11.1 GB |
+
+LeanOx has 502 of 502 scored verdicts right, as do 13 of the 36 checkers.
+It is 11th of 31 by time and 22nd by instructions. Its own log splits the
+run into 8.1 s of reading and 13.1 s of checking.
+
+What follows from that:
+
+- **Reading alone is not enough.** Earlier entries recommended the export
+  reader as the next step. Checking alone takes 13.1 s, longer than the
+  whole run of pluplu, AITP, slean or BLean. The reader's floor with
+  today's design was put at about 3.5 s on the Mac (FASTER, 2026-12-21), so
+  perfecting it might save 4 to 5 s of the arena's 21.6.
+- **The gap is work done, not threads.** LeanOx uses about six of its eight
+  threads on average, but 1.6 to 2.6 times the CPU time of the other
+  eight-thread checkers in the table. Better scheduling cannot close that.
+- **Our comparison of kernels is out of date.** FASTER (2026-12-20/21)
+  concluded that slean's kernel and ours do the same evaluations at about
+  the same cost. slean's kernel has changed since, and lojok checks
+  Mathlib with a twentieth of our instructions. Nobody here has yet read
+  how lojok, diesis, pluplu or AITP do it.
+- **Installed `.olean` files are a different contest.** There LeanOx was
+  1.3 to 1.5 times faster than slean when last compared (2026-12-21), mostly
+  through faster loading. That has not been repeated against slean's
+  current kernel or against any of the newer checkers.
+
+**Recommendation.** First a study, before any code: read the kernels of
+lojok, diesis, AITP and pluplu, then count the same operations in each and
+in LeanOx on one export. The aim is to name the work they avoid and bound
+what each idea would save. Start on the kernel if that finds something
+worth 20% or more; otherwise take the reader's 4 to 5 s. This replaces the
+earlier recommendation to do the reader first.
+
+**Questions for the review**
+
+1. Is the milestone still installed `.olean` files, or now the arena's
+   board, where people compare checkers?
+2. The arena's own ranking counts instructions; its board can also be
+   sorted by time. Which do we aim for? Some layouts that lower one raise
+   the other.
+3. Is a second, simpler kernel that tries each proof first acceptable, with
+   today's kernel deciding what it leaves? Orleans gained most of its speed
+   that way. It adds code that must be sound, and AGENTS.md asks for one
+   implementation of each idea.
+4. How much memory may speed cost? lojok and diesis use 10 to 11 GB.
+5. Should OxCaml's modes guard the parallel code? Today `Domain.spawn` is
+   used with its warning silenced, and that shared data stays frozen rests
+   on review and tests.
+
+**Known problems**
+
+- One valid inductive type is wrongly refused: `Fuzz.516.T`, whose
+  constructor index sits under an annotation that LeanOx drops when
+  reading. Found by random tests; not in Lean's library or Mathlib. It is
+  in the 0.3.3 notes.
+- `make slean-kernel` differs on 1 of 20 fixtures
+  (`fast_kernel_queries`): equal terms come back in another form. No
+  verdict changes.
+- The older kernel (`LEANOX_KERNEL=subst`) runs out of steps on some valid
+  proofs.
+- An oracle test comparing resource counters failed once on macOS and then
+  passed four times.
+- The checker has no proof of its own correctness.
+
+**Evidence for 0.3.3.** Tests and oracles passed in CI (run 51728635880).
+The Mac package checked Lean and Mathlib for 4.37.0 and 4.38.0-rc1, up to
+845,099 declarations, with 0 errors. The last random comparison with stock
+Lean recorded here is from 0.3.2; run it again before the next release.
+
+**Where to look**
+
+| Question | File |
+| --- | --- |
+| How a declaration is checked | `lib/nbe.ml` (2,389 lines, the evaluation kernel) |
+| What is checked, and the verdicts | `lib/kernel.ml`, `lib/inductive.ml`, `lib/primitive.ml` |
+| How terms are laid out | `lib/store.ml`, `lib/store_node.ml`, `lib/ints.ml` |
+| How exports are read | `lib/record.ml`, `lib/record_stream.ml`, `lib/export_store.ml` |
+| How work is divided | `lib/parallel.ml`, `lib/kernel_schedule.ml` |
+| Design, measurements, goal | `ARCHITECTURE.md`, `FASTER.md`, `GOAL.md` |
+
+**Checks to run**
+
+```sh
+make test && make oracle                  # the suites; oracle needs Lean
+make kernel-fuzz SEED=1 CASES=2000        # random declarations against stock Lean
+make bench-references MODULE=Lean JOBS=8  # against slean and gruszka
+LEANOX_STATS=1 leanox check -j 8 Mathlib.ndjson  # phases and operation counts
+```
+
+**Needs the user's word:** a push to `main`, a release, a cloud CI run (it
+is started by hand only), publishing, and time on the Morrobay machine. The
+idle container `leanox-arena` there stays for now, as the user asked.
+
+---
 
 **2026-12-25 resume point (in the Lean Kernel Arena).** PR #586 is merged:
 502 of 502 scored tests right, one of 8 perfect checkers of 32. Mathlib
