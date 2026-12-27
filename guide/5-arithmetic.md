@@ -24,8 +24,8 @@ Put 1 for `n` in the second, and you have `0 + 1 = 0`. Together with the first, 
 Each step is correct. The file really has these theorems, by the names `altered`, `zero_add` and `unsound`. Give it to LeanOx:
 
 ```console
-$ leanox check ../leanox-0.3.3-macos-arm64/test/data/altered-add.ndjson
-../leanox-0.3.3-macos-arm64/test/data/altered-add.ndjson (export line 128): Nat.add: primitive dependency Nat.add differs from the pinned Init (body)
+$ leanox check ../leanox-0.3.4-macos-arm64/test/data/altered-add.ndjson
+../leanox-0.3.4-macos-arm64/test/data/altered-add.ndjson (export line 128): Nat.add: primitive dependency Nat.add differs from the pinned Init (body)
 17 declarations, 1 errors, 0 axioms, 4 inductives/quotients
 load 0.0012s  kernel 0.0057s  total 0.0068s  max domains 10
 $ echo "exit status $?"
@@ -36,7 +36,7 @@ LeanOx refuses the definition, not the theorems. Once `Nat.add` isn't addition, 
 
 ## How it knows
 
-LeanOx has a list of the operations that it computes itself. This is from its [source](https://github.com/querygraph/leanox/blob/v0.3.3/lib/primitive.ml):
+LeanOx has a list of the operations that it computes itself. This is from its [source](https://github.com/querygraph/leanox/blob/v0.3.4/lib/primitive.ml):
 
 ```ocaml
 let operations = [

@@ -70,7 +70,7 @@ The first question caught that one. It has to come first, because naming a theor
 
 ## Which Lean?
 
-LeanOx 0.3.3 reads the compiled files of Lean 4.37.0 and 4.38.0-rc1. The format changes from release to release, and it refuses to guess. With another version you get status 2 and a line like this one:
+LeanOx 0.3.4 reads the compiled files of Lean 4.37.0 and 4.38.0-rc1. The format changes from release to release, and it refuses to guess. With another version you get status 2 and a line like this one:
 
 ```text
 Init.olean: expected Lean 4.37.0 or 4.38.0-rc1 in Init.olean

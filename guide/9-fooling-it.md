@@ -18,7 +18,7 @@ In LeanOx itself, during December 2026:
 
 **It fell over.** Give 0.3.2 a proof that needs very deep recursion, and the program can crash. OxCaml reports a full stack in its own way, and our code was waiting for the usual one. A crash isn't a yes, so nothing false got through. Version 0.3.3 refuses that one declaration, says so, and goes on.
 
-**It's still wrong here.** With Lean 4.37's rules, LeanOx refuses one kind of data type that Lean accepts, where a note in a constructor's result makes Lean treat the type differently. Random questions found it. Nothing in Lean's library or Mathlib is of that kind.
+**It said no to a type that nobody would write.** With Lean 4.37's rules, a note in a constructor's result can make Lean treat the type differently. LeanOx threw such notes away as it read the file, and so it refused the type. The arena's scored files have no such type, and neither do Lean's library and Mathlib. LeanOx had passed them all. Only random questions found it. It's fixed in 0.3.4.
 
 ## The arena
 
@@ -35,7 +35,7 @@ LeanOx is in the [Lean Kernel Arena](https://arena.lean-lang.org), where checker
 | **LeanOx** | **21.6 s** | **502** |
 | Lean's own kernel | 649.2 s | 470 |
 
-Those are the arena's own measurements on 25 December 2026, one run each, and the board changes. Where a checker has fewer than 502, it mostly declined to judge a file, and seldom judged it wrongly. Lean's own kernel declined 31 and ran out of time on one.
+Those are the arena's own measurements on 25 December 2026, with LeanOx 0.3.3, one run each, and the board changes. Where a checker has fewer than 502, it mostly declined to judge a file, and seldom judged it wrongly. Lean's own kernel declined 31 and ran out of time on one.
 
 LeanOx is quick there because it uses eight cores. The arena ranks by the number of instructions, and by that count LeanOx is 17th of the 27 that got Mathlib right.
 
