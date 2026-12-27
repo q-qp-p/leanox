@@ -1,5 +1,36 @@
 # LeanOx development handoff
 
+**2026-12-27 resume · Arena review.** No review jobs running. Baseline
+`ca2f12c` (checker as released in 0.3.4), published Arena `5a43965` (0.3.3).
+Mathlib 4.38.0-rc1 export, 838,926 declarations, zero errors. No kernel
+or reader edits. See [ASTRA-REVIEW1](ASTRA-REVIEW1.md) and its replay
+and diagnostic patch in `bench/astra1/`. First reproduce with
+`python3 -B bench/astra1/replay.py _build/default/bin/main.exe` after a
+release build. Exit 1 today. Minimize `b37-acc-chain-prefix` and
+`b37-proofType-cold` against stock 4.37 before touching the hot path.
+Also open from 0.3.4 are the unrecorded `numbers` fuzz family and the
+`fast_kernel_queries` normal form discrepancy. Keep Arena submission on hold.
+
+## 2026-12-27 · Review 1 and the comparison with the books
+
+Local 0.3.4 got 502/502 on snapshot 2c1a9450, plus 12 either.
+The anonymous Quot lift case also reports stack exhaustion after two
+independent rejections. The new harness completed all 614 histories at
+both 1 and 8 workers. Only 4.37 differed, 15 extra accepts and 23
+different first failures at each width. The diagnostic variations
+left disagreements. No change tried in the scratch tree is a fix.
+Next speed experiments after conformance are application lookup, then
+decoding into disjoint store slices. No paired speed comparison yet.
+
+Temporary evidence in `/tmp/leanox-astra.0fAz9v/` includes stats.log,
+phases.log, census-depth.log, check-histories.log, check-arena.log,
+toggles.log, deltas.log, results.json, retained/ (the generated cases)
+and probe/ (diagnostic build only). The repeat with saved inputs
+reproduced all differences. The last census found structurally matching
+contents on all sampled hits with different ids, including nested
+closure environments. No additional cache is enabled. The older
+handoff below reports an earlier snapshot of the same day.
+
 **2026-12-27 resume point (0.3.4 released; user approved).** Built from
 e25c587: Mac in a clean clone, ARM Linux in the container
 leanox-linux-dev (mine, stopped), x86 Linux by CI run 52183349893. It corrects

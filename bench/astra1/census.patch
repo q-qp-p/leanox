@@ -1,0 +1,185 @@
+--- a/lib/nbe.ml
++++ b/lib/nbe.ml
+@@ -46,7 +46,16 @@
+ (* A budget that is not counted down. *)
+ let unlimited = 0x3FFFFFFF
+
++type sample = {
++  by_row : (int, int) Hashtbl.t;
++  shapes : (int * int * int * int, int) Hashtbl.t;
++  raw : (int * int * int list, int) Hashtbl.t;
++  ren : (int * int * int list, int) Hashtbl.t;
++  sums : int array;
++}
++let offset = Option.value ~default:7 (Option.bind (Sys.getenv_opt "CENSUS") int_of_string_opt)
+ type worker = {
++  sample : sample;
+   (* The counters that change at every step, and the operation counts.
+      On ARM a store to a heap word or a mutable field is preceded by a
+      memory barrier; a store to a 32-bit cell off the heap is not. *)
+@@ -140,6 +149,8 @@
+    on eight domains the smaller tables cost a few percent more
+    operations and save more than that in time. *)
+ let create ?(crowded=false) store = {
++  sample = { by_row=Hashtbl.create 128; shapes=Hashtbl.create 128;
++             raw=Hashtbl.create 128; ren=Hashtbl.create 128; sums=Array.make 21 0 };
+   regs = (let r = Ints.make 32 0 in Ints.set r 6 1; Ints.set r 2 unlimited; r);
+   store; nodes = store.S.nodes;
+   vals = Ints.make (val_width * 4096) 0;
+@@ -168,6 +179,8 @@
+
+ (* Start a new session: forget every value and every fact about one. *)
+ let reset w =
++  let s = w.sample in
++  Hashtbl.clear s.by_row; Hashtbl.clear s.shapes; Hashtbl.clear s.raw; Hashtbl.clear s.ren;
+   w.newest <- -1; w.hidden <- false;
+   Ints.set w.regs 18 (Ints.get w.regs 18 + 1);
+   Ints.set w.regs 30 0;   (* the placeholder value, made again on demand *)
+@@ -432,6 +445,12 @@
+    runs are hashed and compared where they are, and copied into the
+    pool only when the application is new. *)
+ let intern_run w f before from lo m first stop =
++  let a = w.sample.sums in
++  a.(8) <- a.(8)+1;
++  a.(9) <- a.(9)+m+stop-first;
++  if m=0 && from=0 && tag w f = vconst then begin
++    a.(10) <- a.(10)+1; a.(11) <- a.(11)+stop-first
++  end;
+   let k = stop - first in
+   let n = from + m + k in
+   let spine = w.spine and stack = w.stack in
+@@ -466,6 +485,7 @@
+     end
+   do () done;
+   if !found >= 0 then !found else begin
++    a.(12) <- a.(12)+1;
+     let opened = ref (is_open w f || (from > 0 && is_open w before)) in
+     for j = lo to lo + m - 1 do if is_open w (Ints.get spine j) then opened := true done;
+     for j = first to stop - 1 do if is_open w (Ints.get stack j) then opened := true done;
+@@ -906,6 +926,75 @@
+     end
+   end
+
++(* Diagnostic only. Check structure without querying conversion or caches.
++   Try first with identical slots (push vs frame), then recursively on slots. *)
++let rec same_contents ~nested w x y =
++  let rec all i f = i = 0 || (f (i-1) && all (i-1) f) in
++  let k = tag w x in
++  x = y || (k = tag w y && is_open w x = is_open w y &&
++    if k = vapp then
++      vc w x = vc w y && same_contents ~nested w (va w x) (va w y)
++      && all (vc w x) (fun i -> same_contents ~nested w (arg w x i) (arg w y i))
++    else if k = vproj then
++      va w x = va w y && vb w x = vb w y && same_contents ~nested w (vc w x) (vc w y)
++    else if k = vlam || k = vpi then
++      let e = vb w x and f = vb w y in
++      let flags e = Ints.get w.envs (env_width * e + 3) in
++      va w x = va w y && vc w x = vc w y && env_len w e = env_len w f
++      && (nested || flags e lxor flags f = 2)
++      && all (env_len w e) (fun i ->
++        let l = lookup w e i and r = lookup w f i in
++        l = r || (nested && same_contents ~nested w l r))
++    else false)
++
++let observe w t env first stop sub run =
++  let s = w.sample and h = node w t 0 and mask = node w t 4 in
++  let a = s.sums in
++  let inc i = a.(i) <- a.(i) + 1 in
++  inc 0;
++  if mask = 0 || mask land S.beyond <> 0 || h lsr S.range_shift > 30 then run () else begin
++    let rec rep t =
++      let kind = node w t 0 land 15 in
++      if kind = S.bound then -1
++      else if kind <> S.app || node w t 4 = 0 then t
++      else match Hashtbl.find_opt s.by_row t with
++      | Some r -> r
++      | None ->
++        let f = node w t 1 and x = node w t 2 in
++        let embed m =
++          let rec go whole bit ans =
++            if whole = 0 then ans else
++            let l = whole land (-whole) in
++            go (whole - l) (2*bit) (if m land l = 0 then ans else ans lor bit)
++          in go (node w t 4) 1 0 in
++        let key = rep f, rep x, embed (node w f 4), embed (node w x 4) in
++        let r = match Hashtbl.find_opt s.shapes key with
++          | Some r -> r
++          | None -> Hashtbl.add s.shapes key t; t in
++        Hashtbl.add s.by_row t r; r in
++    let rec caps i m =
++      if m = 0 then [] else if m land 1 = 0 then caps (i+1) (m lsr 1)
++      else (if i < stop-first then w.stack.%(stop-1-i) else lookup w env (i-stop+first))
++           :: caps (i+1) (m lsr 1) in
++    inc 1;
++    let vs = caps 0 mask and sub = if h land 16 = 0 then 0 else sub in
++    let rk = t, sub, vs and sk = rep t, sub, vs in
++    let x = Hashtbl.find_opt s.raw rk and y = Hashtbl.find_opt s.ren sk in
++    let before = a.(0) and raw = a.(4) and ren = a.(5) in
++    let r = run () in
++    (match x with None -> Hashtbl.replace s.raw rk r
++    | Some old -> inc 2; a.(4) <- raw + a.(0) - before + 1; if a.(0) = before then inc 17;
++      if old <> r then (inc 6; if same_contents ~nested:false w old r then inc 15;
++        if same_contents ~nested:true w old r then inc 19
++        else if a.(15) < 20 then Printf.eprintf "unexplained row %d tags %d %d\n%!" t (tag w old) (tag w r)));
++    (match y with None -> Hashtbl.replace s.ren sk r
++    | Some old -> inc 3; a.(5) <- ren + a.(0) - before + 1; if a.(0) = before then inc 18;
++      if old <> r then (inc 7; if same_contents ~nested:false w old r then inc 16;
++        if same_contents ~nested:true w old r then inc 20
++        else if a.(16) < 20 then Printf.eprintf "unexplained row %d tags %d %d\n%!" t (tag w old) (tag w r)));
++    r
++  end
++
+ let rec eval w t env sub =
+   let h = node w t 0 in
+   let k = h land 15 in
+@@ -947,6 +1036,10 @@
+   end
+
+ and eval_node w t h k env sub =
++  if k = S.app && counted w sessions mod 32 = offset then
++    observe w t env 0 0 sub (fun () -> eval_node_plain w t h k env sub)
++  else eval_node_plain w t h k env sub
++and eval_node_plain w t h k env sub =
+   if k = S.lam then closure w vlam t (trim w env t) sub
+   else if k = S.pi then closure w vpi t (trim w env t) sub
+   else if k = S.const then mk_const w (node w t 1) (sub_list w (node w t 2) sub)
+@@ -1017,6 +1110,7 @@
+   else if h lsr S.range_shift = 0 then eval w t 0 sub
+   else if k = S.app && get_steps w <= 0 then eval w t (bind w env t first stop) sub
+   else if k = S.app then begin
++    let run () =
+     count w evals; count w eval_misses;
+     set_steps w (get_steps w - 1);
+     let n = node w t 3 in
+@@ -1027,7 +1121,8 @@
+       w.stack.%(base+i) <- x; u := node w !u 1
+     done;
+     let r = apply_from w (eval_at w !u env first stop sub) base (base + n) in
+-    set_sp w (base); r
++    set_sp w (base); r in
++    if counted w sessions mod 32 = offset then observe w t env first stop sub run else run ()
+   end
+   else if (k = S.lam || k = S.pi) && h lsr S.range_shift <= 30 then begin
+     count w evals;
+@@ -1421,7 +1516,10 @@
+       if vc w p <> 0 then -1
+       else Memo_cache.find w.infers body (if h lsr S.range_shift = 0 then 0 else env)
+           (ikey w h) in
+-    if cached >= 0 then cached else type_of w (eval w body env (vc w p))
++    w.sample.sums.(13) <- w.sample.sums.(13)+1;
++    if cached >= 0 then cached else begin
++      w.sample.sums.(14) <- w.sample.sums.(14)+1;
++      type_of w (eval w body env (vc w p)) end
+   end
+
+ (* The type of a value that is already known to be well typed. *)
+--- a/lib/kernel.ml
++++ b/lib/kernel.ml
+@@ -83,6 +83,7 @@
+ let finish_workers counts store evaluators =
+   Array.iter (fun worker -> if Lazy.is_val worker then begin
+     let w = Lazy.force worker in
++    Printf.eprintf "CENSUS %s\n%!" (String.concat " " (List.map string_of_int (Array.to_list w.Nbe.sample.sums)));
+     Store.release_chunks store w.Nbe.arena;
+     Option.iter (fun total ->
+       Array.iteri (fun i _ -> total.(i) <- total.(i) + Nbe.counted w i) Nbe.count_names) counts

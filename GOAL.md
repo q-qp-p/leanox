@@ -138,10 +138,18 @@ recursion refuses a declaration and no longer crashes, and exports from
 Lean 4.34 to 4.36 are read. LeanOx is in the arena since
 2026-12-25: 502 of 502 scored tests right; Mathlib in 21.6 s, 7th of 27 by
 time and 17th by instructions (1,051 G; aitp 238 G). 8 of the 21 s are
-reading the export. By 2026-12-27 it is 11th of 31 by time with the same result.
-Checking alone (13.1 s) takes longer than the whole run of the four
-fastest that read the same file, so the next step proposed is to study
-their kernels before the reader (HANDOFF, "Handoff for review").
+reading the export. On the December 27 board at 22:51 UTC,
+the same entry was 15th of 33 Mathlib acceptances by elapsed time
+and 23rd by instructions.
+
+**Next milestone · [Arena review 1](ASTRA-REVIEW1.md).** The local 0.3.4
+build matched all 502 scored answers, but on the BLean book's examples
+it accepted 15 files stock Lean 4.37 rejects and reported a different
+first failure on 23 more. First repair conversion and replay both books
+at 1 and 8 workers. Then measure application construction in the evaluator
+and direct decoding into disjoint ranges of the frozen store. Compare
+each improvement on the same Mathlib export, including instruction cost
+and eight-worker elapsed time. The Arena entry stays at 0.3.3 for now.
 
 ## Strategy for the front end (decided 2026-12-14)
 

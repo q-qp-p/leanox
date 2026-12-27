@@ -27,14 +27,14 @@ The design follows slean's separate term store, checker, build scheduling and re
 
 1. Native lexing identifies commands. Parsing uses a bounded set of domains. A syntactic dependency walk assigns each command a rank above every earlier declaration it references. Shadowed names can impose unnecessary ordering. Each layer elaborates against an immutable environment, then the coordinator publishes the new declarations. Each command has a disjoint sequence of term ids. The checker still enforces source visibility.
 2. [Record_stream](lib/record_stream.mli) reads exports from channels
-   and strings. The coordinator fills up to 64 reusable buffers, each
-   targeting 16 KiB and finishing the last record even on a short
+   and strings. The coordinator alternates two sets of up to 64 buffers,
+   each targeting 64 KiB and finishing the last record even on a short
    read. Workers treat the bytes as read-only until the batch joins.
    [Record](lib/record.ml) parses canonical applications and binders
    in place. The grammar cannot consume a newline. Each closing brace
    must end the record or the worker finds the entire line and passes
-   it to JSON. Only decoded values leave the worker.
-   [Reader](lib/reader.ml) resolves the previous batch in file order
+   it to JSON. Workers retain no borrowed slices into reused buffers.
+   On the graph path [Reader](lib/reader.ml) resolves the previous batch in file order
    while workers decode the current one. Two sets of growable arrays
    alternate roles. Each worker fills an exclusive slot. The coordinator
    clears each array after delivering its records, retaining its capacity.
@@ -51,44 +51,56 @@ The design follows slean's separate term store, checker, build scheduling and re
    `check -` reads the same channel format from standard input.
    With `--oracle`, both readers open one temporary copy of the
    stream. `Frontend.temp` removes it even if either reader rejects it.
-3. Kernel jobs read a frozen name map and immutable array. An atomic fetch-and-add assigns chunks dynamically. The caller also participates. The coordinator joins workers and gathers results in original order. Work is bounded by the requested domain count and the runtime recommendation. Single chunks stay on the calling domain.
+   The direct file path lets workers place terms in the store during
+   decoding, as described under **One pass** below.
+3. [Kernel_schedule](lib/kernel_schedule.ml) puts up to 512 heavy
+   declarations first by estimated size. Workers claim these singly.
+   The remaining declarations stay in order in contiguous shares.
+   `Parallel.init_near_indexed` uses compare-and-set to claim up to 64
+   neighbours, shrinking the claim near the end of a share. Each worker
+   takes its own share first, then helps with the others. The calling
+   domain participates. After the join, the inverse permutation restores
+   source order for diagnostics.
 4. The writer batches 64 declaration groups at a time. Mutual groups remain intact. Each batch has independent interning tables and a disjoint arithmetic progression of ids. The coordinator flushes results in order, retaining at most twice the requested domain count of completed batches at once. This trades some sharing across batches for deterministic parallel encoding.
-5. The library uses `Domain.spawn` at one boundary because callbacks use libraries without OxCaml portability annotations. Callbacks must not mutate shared data. The kernel’s reduction caches and scratch arenas are local to a single job. This convention still requires code review.
+5. [Parallel](lib/parallel.ml) uses `Domain.spawn` because callbacks use
+   libraries without OxCaml portability annotations. Concurrent writes
+   require disjoint ownership or synchronization. A kernel worker owns
+   its reduction caches and scratch arenas across declarations until
+   its session resets. This convention still requires code review.
 
 [Parallel.init](lib/parallel.ml) allocates a single result array. For a nonempty input of length `n` and grain `g > 0`, workers claim chunk numbers below `1 + (n - 1) / g`. Chunk `k` starts at `g * k` and writes `min g (n - g * k)` consecutive slots. Claiming a number before multiplying by the grain keeps the arithmetic within range even for very large grains. After every worker finishes the batch, the caller reads the slots in order, propagating the earliest exception. This avoids per-chunk result lists and quotient and remainder operations in the output loop.
 
 `Parallel.with_pool` reuses workers across batches of one operation. Source discovery uses its pool for parallel parsing when only one file is ready. When several files are ready, each worker parses one file sequentially. Binary discovery, decoding export lines, elaborating dependent layers, finding executable dependencies and writing export batches each have their own scope. A single coordinator grows the pool on demand and assigns a callback to each participating worker under a mutex. Workers sleep on individual conditions between batches. The coordinator waits for all participating workers before reading the result slots. On return or exception it signals shutdown and joins every worker. Generated executables use the same code for successive batches of JSON calls. They release idle workers before processing a short final batch that can use its spare domains for array operations.
 
-[Scheduler.lean](proofs/Scheduler.lean) proves that the assigned intervals cover every live slot, contain no out-of-range slot and cannot overlap for distinct chunk numbers. The model uses natural numbers and assumes unique atomic claims and completed workers. The proof covers the range arithmetic. The runtime's atomic operations, joins and the correspondence between Lean and machine operations remain trusted. The [compiled test](test/compiled_test.ml) checks the same input ranges in both implementations, including the largest array length without allocating such an array.
+[Scheduler.lean](proofs/Scheduler.lean) proves that the assigned intervals cover every live slot, contain no out-of-range slot and cannot overlap for distinct chunk numbers. The model uses natural numbers and assumes unique atomic claims and completed workers. The proof covers the fixed-grain range arithmetic of `Parallel.init`. The shrinking claims of `init_near_indexed` are outside that model. The runtime's atomic operations, joins and the correspondence between Lean and machine operations remain trusted. The [compiled test](test/compiled_test.ml) checks the same input ranges in both implementations, including the largest array length without allocating such an array.
 
 ## The evaluation kernel
 
-`leanox check` verifies definitions, theorems, opaque constants and axioms with [Nbe](lib/nbe.ml), a checker that evaluates instead of substituting. The design follows slean's evaluation kernel. The typing and conversion rules are those of Lean's `type_checker.cpp`. Inductive types, constructors and recursors go through it as well. The substitution checker in `type_checker.ml` handles quotient
+`leanox check` verifies definitions, theorems, opaque constants and axioms with [Nbe](lib/nbe.ml), a checker that evaluates instead of substituting. The design follows slean's evaluation kernel. The typing and conversion rules follow Lean's `type_checker.cpp`. [Review 1](ASTRA-REVIEW1.md) records known differences in 4.37 conversion. Inductive types, constructors and recursors go through it as well. The substitution checker in `type_checker.ml` handles quotient
 signatures and reconstructs recursor shapes when evaluation could erase
 syntax. The elaborator also uses this checker. For exports,
 `LEANOX_KERNEL=subst` selects it throughout.
 
 **Two views of an export.** The child link in `Term.shape` and the
-expression in `Env.declaration` are type parameters. The reader resolves
-references and validates all records once in source order. Elaboration
-needs `Term.t` links and the binder annotations. A normal NDJSON check
-uses [Export_store](lib/export_store.ml) with dense integer links.
-Applications and binders occupy unboxed entries in fixed-size pages.
-Other nodes retain their original payloads. The graph freezes when
-reading ends and remains available to every domain.
+expression in `Env.declaration` are type parameters. Elaboration needs
+`Term.t` links and binder annotations. A normal NDJSON check uses
+[Export_store](lib/export_store.ml) with dense integer links. The graph
+path, used for stdin and irregular files, stages applications and binders
+in unboxed entries in fixed-size pages. Other nodes retain their original
+payloads. Regular exports can skip this staging step.
 
-Both inputs use the same export checker. Definitions, theorems, axioms
-and opaque declarations go through evaluation. Inductive blocks,
-quotients and comparisons with pinned primitives need the original
-syntax. Each worker reconstructs that syntax on demand with a private
-memo. Unresolved names survive for diagnostics. The alternate
-`LEANOX_STORE=1` check keeps its own inductive and recursor algorithms.
-The [equivalence test](test/export_store_test.ml) compares the frozen
-words, side tables, reconstructed declarations and diagnostics.
+For ordinary checks, `Kernel.run_graph` passes the export's store
+to `Kernel.run_store`, the same entry point used for installed modules.
+A worker reconstructs original syntax through a private [Store_bridge](lib/store_bridge.ml)
+when needed for recursor reconstruction, quotients and pinned primitives.
+`LEANOX_STORE=1` affects the separate `Kernel.run` entry point that
+starts from an environment. The [equivalence test](test/export_store_test.ml)
+compares the environment and graph loaders word by word. For the direct
+file loader it compares declaration names, parameters, lines and verdicts.
 
-**One pass.** An export file is read straight into the store: each
-term is written as the reader resolves it, in file order, where every
-child precedes its parent, so no graph is kept and no second walk runs.
+**One pass.** For regular files, workers write terms at their export
+ids. The reader checks that the ids are consecutive in file order and
+children precede their parents. This path needs no intermediate graph.
 Constant and projection names are patched once all declarations are
 known, then each term's latest line. A term that cannot be written
 before a declaration reaches it (an out-of-range operand) hands the
