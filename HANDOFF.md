@@ -1,5 +1,17 @@
 # LeanOx development handoff
 
+**2026-12-27 resume point (everything published; nothing running).** The
+code is that of 0.3.3; `main` is at 8fb200b. The arena post is live:
+https://querygraph.ai/leanox-in-the-lean-kernel-arena/. On the arena's
+board of 2026-12-27 00:57 UTC LeanOx has the same results, 502 of 502 and
+21.6 s on Mathlib, now 10th of 30 by time and 20th by instructions; our
+tables keep their date, 25 December. The Rat session's page
+https://rattle.fast/benchmarks/kernel-arena compares LeanOx with BLean and
+Orleans; its LeanOx part was reviewed against the source. The container
+leanox-arena on Morrobay is idle (43.4 GB) and stays: the user wants to
+keep it for now. Next, if the user agrees: the reading of exports (8.1 of
+21.3 s there), then the kernel's instructions.
+
 **2026-12-25 resume point (in the Lean Kernel Arena).** PR #586 is merged:
 502 of 502 scored tests right, one of 8 perfect checkers of 32. Mathlib
 21.6 s (load 8.1, kernel 13.1; 5.1 GB; 1,051 G instructions). The table is in
