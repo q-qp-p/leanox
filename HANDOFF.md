@@ -4,8 +4,8 @@
 e25c587: Mac in a clean clone, ARM Linux in the container
 leanox-linux-dev (mine, stopped), x86 Linux by CI run 52183349893. It corrects
 the wrongly refused inductive type below. Finished by an unattended
-script. Not done, and not yet asked for: the arena entry (still 0.3.3), a
-new edition of the guide, telling the Rat session about the release.
+script. The guide's 0.3.4 edition is published (FIRSTPAIR.md). The arena
+entry stays at 0.3.3: the user said it will wait.
 
 ## Handoff for review, 2026-12-27
 

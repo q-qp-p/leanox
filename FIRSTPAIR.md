@@ -40,6 +40,7 @@ Pushing First Pair deploys it. Compare the public [PDF](https://firstpair.org/le
 
 ## Published editions
 
+- **0.3.4-f1aa2490**, 2026-12-27: with LeanOx 0.3.4, which accepts the type that chapter 9 said it refused. First Pair published it in [f1616e5](https://github.com/firstpair/firstpair/commit/f1616e5). The public PDF and EPUB matched the build.
 - **0.3.3-c1dcc9a6**, 2026-12-25: with the results of the Lean Kernel Arena. First Pair published it in [e238dd6](https://github.com/firstpair/firstpair/commit/e238dd6). The public PDF and EPUB matched the build.
 - **0.3.3-71dc5a5c**, 2026-12-24: with LeanOx 0.3.3. First Pair published it in [1dda1f6](https://github.com/firstpair/firstpair/commit/1dda1f6). The public PDF and EPUB matched the build.
 - **0.3.2-ece9777f**, 2026-12-24: the first edition, with LeanOx 0.3.2. First Pair published it in [75504e6](https://github.com/firstpair/firstpair/commit/75504e6). The public PDF and EPUB matched the build.
