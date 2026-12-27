@@ -1086,7 +1086,7 @@ let inductive ~support ~fuel a env line (cmd : Parser.command) =
     let ctors = List.concat_map (fun t ->
       let parent = t.type_name in
       List.mapi (fun index ((s,syntax),kinds) ->
-        let kind fields = Constructor {parent;params=num_params;index;fields} in
+        let kind fields = Constructor {parent;params=num_params;index;fields;annotated=[]} in
         let c = context typed s (kind 0) in
         let ty = elab cmd.scope c [] None syntax in
         ignore (sort c (infer c true ty));

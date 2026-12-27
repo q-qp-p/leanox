@@ -18,7 +18,7 @@ type kind =
   | Opaque of int
   | Induct of { params : int; indices : int; ctors : int array; recursive : bool;
                 all : int array; nested : int; features : Edition.features }
-  | Ctor of { parent : int; index : int; params : int; fields : int }
+  | Ctor of { parent : int; index : int; params : int; fields : int; annotated : int list }  (* as in Env *)
   | Rec of { params : int; indices : int; prefix : int; k : bool; rules : rule array;
              major : int; all : int array; motives : int; minors : int }
   | Quot of int

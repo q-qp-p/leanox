@@ -53,6 +53,18 @@ module Make (O : OBJECTS) = struct
   let bool o off = match O.byte o off with
     | 0 -> false | 1 -> true | _ -> fail "invalid boolean"
 
+  (* The arguments of a constructor's result that stand under an
+     annotation, counted from the last (Env.Constructor), from its type
+     as the file has it: Pi 7, application 5, annotation 10. *)
+  let rec annotated ctx p =
+    let tagged p tag = not (O.is_scalar p) && O.tag (O.obj ctx p) = tag in
+    let rec spine i p =
+      if not (tagged p 5) then [] else
+      let o = O.obj ctx p in
+      let rest = spine (i+1) (O.field o 0) in
+      if tagged (O.field o 1) 10 then i :: rest else rest in
+    if tagged p 7 then annotated ctx (O.field (O.obj ctx p) 2) else spine 0 p
+
   (* Names, cached by object. [on_name] sees each name decoded with its
      object, so a name can be looked up where it came from. *)
   type names = { ctx : O.ctx; table : string Ids.t; on_name : string -> O.ptr -> unit }
@@ -254,7 +266,8 @@ module Make (O : OBJECTS) = struct
           Quotient
       | 5 -> Inductive {params=nat 1;indices=nat 2;all=ns 3;ctors=ns 4;nested=nat 5;
                         recursive=bool v 0;features=O.features ctx v}
-      | 6 -> Constructor {parent=name s (O.field v 1);index=nat 2;params=nat 3;fields=nat 4}
+      | 6 -> Constructor {parent=name s (O.field v 1);index=nat 2;params=nat 3;fields=nat 4;
+                          annotated=annotated ctx (type_expr (constant_val ctx h))}
       | 7 ->
           let rule p =
             let o = O.obj ctx p in

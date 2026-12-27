@@ -159,7 +159,8 @@ let[@inline always] finish ~edition b ids ~term (ds : 'e Env.declaration iarray)
                    all = Array.of_list (List.map constant k.all); nested = k.nested;
                    features = k.features }
       | Constructor k ->
-          Ctor { parent = constant k.parent; index = k.index; params = k.params; fields = k.fields }
+          Ctor { parent = constant k.parent; index = k.index; params = k.params; fields = k.fields;
+                 annotated = k.annotated }
       | Recursor r ->
           let rules = Array.of_list (List.map (fun (x : 'e Env.reduction_rule) ->
             { ctor = constant x.ctor; fields = x.fields; rhs = term x.rhs }) r.rules) in

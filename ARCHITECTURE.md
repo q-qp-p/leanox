@@ -405,6 +405,18 @@ recursion and nesting metadata. `Nbe.check_recursor` still checks every
 signature and the type of each computation rule applied to its inputs,
 and constructor positivity is checked independently.
 
+**Annotations count once.** Terms drop annotations (`mdata`), which no
+typing rule sees, but Lean 4.37's rule for large elimination does: in a
+proposition with one constructor, a field that is data must appear bare
+among the arguments of the constructor's result. Each reader therefore
+records which of those arguments stand under an annotation
+(`annotated` in [Env](lib/env.ml); [Annotations](lib/annotations.ml)
+follows them through an export's ids), and `Recursor.generate` passes
+over them. From 4.38 the declaration itself says whether it may
+eliminate into every universe. An export made without `--export-mdata`
+has lost the annotations: Lean's own checker and LeanOx both refuse
+such a type there.
+
 **A proof is not evaluated.** Since Lean 4.37 a recursor's major premise
 is reduced only when it is data. A recursion on a theorem would
 otherwise compute where the same recursion on a variable is stuck,

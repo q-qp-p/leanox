@@ -60,6 +60,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
   and expr x = exprs.find (int x) in
   names.add 0 ""; levels.add 0 Level.Zero;
   let decls = ref [] and rules = ref Edition.Lean_4_37 in
+  let annotations = Annotations.create () in
   let consume line x =
     let k,v = tag x in
     let keys = List.filter_map (function
@@ -102,7 +103,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
         in levels.add (number x "il") l
     | ["ie"] ->
         let term = match k with
-          | "mdata" -> e "expr"
+          | "mdata" -> Annotations.note annotations (number x "ie"); e "expr"
           | "lam" | "forallE" ->
               ignore (n "name");
               let ty = e "type" and body = e "body" in
@@ -110,6 +111,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
                 | "lam",_ -> Record.Lambda
                 | _,Some (`String info) -> Forall (Record.binder_info info)
                 | _ -> Forall Explicit in
+              if k = "forallE" then Annotations.forall annotations (number x "ie") (number v "body");
               abstraction kind ty body
           | _ -> make (match k with
             | "bvar" -> Bound (int v)
@@ -122,7 +124,9 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
             | "strVal" -> Str (string v)
             | "byteArrayVal" when !rules = Lean_4_38 -> Bytes (bytes_of_hex (string v))
             | "const" -> Const (n "name",list level (get v "us"))
-            | "app" -> App (e "fn",e "arg")
+            | "app" ->
+                Annotations.application annotations (number x "ie") (number v "fn") (number v "arg");
+                App (e "fn",e "arg")
             | "letE" ->
                 ignore (n "name");
                 let ty = e "type" and b = e "body" in
@@ -182,7 +186,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
                ctors = list name (get d "ctors"); recursive = bool (get d "isRec") }));
              each "ctors" (fun d -> add d (Constructor {
                parent = name (get d "induct"); index = number d "cidx"; params = number d "numParams";
-               fields = number d "numFields" }));
+               fields = number d "numFields"; annotated = Annotations.result annotations (number d "type") }));
              each "recs" (fun d ->
                let params = number d "numParams" in
                let rule r = { ctor = name (get r "ctor"); fields = number r "nfields";
@@ -202,9 +206,12 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
       | Invalid s -> fail "%s" s
       | Binder {id; kind; name; ty; body} ->
           ignore (names.find name);
+          (match kind with Forall _ -> Annotations.forall annotations id body | Lambda -> ());
           let ty = exprs.find ty and body = exprs.find body in
           exprs.add id (abstraction kind ty body)
-      | Application (id,fn,arg) -> exprs.add id (make (App (exprs.find fn,exprs.find arg)))
+      | Application (id,fn,arg) ->
+          Annotations.application annotations id fn arg;
+          exprs.add id (make (App (exprs.find fn,exprs.find arg)))
       (* As consume does for the same records read as JSON. *)
       | Name_string {id; prefix; part} ->
           let pre = names.find prefix and part = Env.name_part part in

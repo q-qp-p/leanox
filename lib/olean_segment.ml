@@ -224,7 +224,8 @@ let entry d owner (key,ptr,internal) =
                      ctors = consts (field v 4); nested = nat 5; recursive = bool v 0;
                      features = features s.ctx v },[||]
       | 6 ->
-          S.Ctor { parent = Terms.const_at d.o d (field v 1); index = nat 2; params = nat 3; fields = nat 4 },[||]
+          S.Ctor { parent = Terms.const_at d.o d (field v 1); index = nat 2; params = nat 3; fields = nat 4;
+                   annotated = annotated s.ctx (field cv 2) },[||]
       | 7 ->
           let rule ptr =
             let o = ctor s.ctx ptr 3 in

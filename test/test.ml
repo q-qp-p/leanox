@@ -100,6 +100,10 @@ let () =
      irrelevance, but is not that term. *)
   check "data/altered-recursor-rule.ndjson" ["PBox.rec"];
   check "data/altered-recursor-type.ndjson" ["PBox.rec"];
+  (* data/Annotated.lean with its annotations, then with one more that
+     leaves Bare.rec stronger than Lean 4.37 allows. *)
+  check "data/annotated-result.ndjson" [];
+  check "data/altered-annotated-result.ndjson" ["Bare.rec"];
   check "data/eta-struct-major-and.ndjson" [];
   check "data/eta-struct-major-and-no-whnf.ndjson" [];
   check "data/demo.ndjson" [];

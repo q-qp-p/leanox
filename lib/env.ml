@@ -3,7 +3,10 @@ type 'a declaration_kind =
   | Axiom | Definition of int * 'a | Theorem of 'a | Opaque of 'a
   | Inductive of { params : int; indices : int; ctors : string list; recursive : bool;
                     all : string list; nested : int; features : Edition.features }
-  | Constructor of { parent : string; index : int; params : int; fields : int }
+  (* [annotated]: the arguments of the result that stand under an
+     annotation (mdata), counted from the last. Terms drop annotations,
+     but Lean 4.37's rule for large elimination sees them (Recursor). *)
+  | Constructor of { parent : string; index : int; params : int; fields : int; annotated : int list }
   | Recursor of { params : int; indices : int; prefix : int; k : bool; rules : 'a reduction_rule list;
                    all : string list; motives : int; minors : int }
   | Quotient

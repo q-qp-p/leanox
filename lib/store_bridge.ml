@@ -74,7 +74,7 @@ let decl b c =
                               features = k.features })
         | Ctor k ->
             Some (Constructor { parent = name b k.parent; index = k.index; params = k.params;
-                                fields = k.fields })
+                                fields = k.fields; annotated = k.annotated })
         | Rec r ->
             Some (Recursor { params = r.params; indices = r.indices; prefix = r.prefix; k = r.k;
                              all = names r.all; motives = r.motives; minors = r.minors;

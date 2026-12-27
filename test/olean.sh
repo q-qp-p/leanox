@@ -56,6 +56,10 @@ lean -R data -o "$tmp/RecursiveSyntax.olean" data/RecursiveSyntax.lean
 lean -R data -o "$tmp/KernelEdges.olean" data/KernelEdges.lean
 "$checker" check -j 4 -I "$lib" "$tmp/KernelEdges.olean"
 
+# Recursors made weak by an annotation in the constructor's result.
+lean -R data -o "$tmp/Annotated.olean" data/Annotated.lean
+"$checker" check -j 4 -I "$lib" "$tmp/Annotated.olean"
+
 mkdir -p "$tmp/src"
 
 # The emitted implementation exists for execution only. The safe tag

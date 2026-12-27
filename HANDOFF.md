@@ -12,9 +12,9 @@ product (decided 2026-12-20). The repository also runs Lean's own front end
 on a LeanOx runtime; that works, at 3.1 to 3.7 times stock Lean's time when
 last measured, and is no longer a target for speed.
 
-**State.** 0.3.3 is released, and `lib/`, `bin/` and `bridge/` have not
-changed since. `main` is at 8fb200b; the working branch
-`checkpoint/simp-index` is ahead of it by notes only. The guide
+**State.** 0.3.3 is released. `main` is at 8fb200b; the working branch
+`checkpoint/simp-index` is ahead of it by notes and one fix, not yet
+released: the wrongly refused inductive type (below). The guide
 (https://firstpair.org/read/leanox/) and the arena post
 (https://querygraph.ai/leanox-in-the-lean-kernel-arena/) are published.
 Nothing is running and nothing is uncommitted.
@@ -82,10 +82,20 @@ earlier recommendation to do the reader first.
 
 **Known problems**
 
-- One valid inductive type is wrongly refused: `Fuzz.516.T`, whose
-  constructor index sits under an annotation that LeanOx drops when
-  reading. Found by random tests; not in Lean's library or Mathlib. It is
-  in the 0.3.3 notes.
+- 0.3.3 wrongly refuses one kind of valid inductive type (`Fuzz.516.T`):
+  LeanOx dropped an annotation that Lean 4.37's rule for large elimination
+  sees. Fixed on the working branch: ARCHITECTURE, "Annotations count
+  once"; tests `test/data/Annotated.lean` and the two
+  `*annotated-result.ndjson`. The next release's notes should drop it from
+  the known differences. The store cache's format is now 7, so the first
+  run after an update writes the cache again. Evidence: suites rc=0; Lean
+  224,592, Mathlib 833,255 (4.37) and 845,099 (4.38), 0 errors; random
+  comparison with stock Lean, `inductive` at seeds 500000 (which found it)
+  and 900000, 2,000 cases, and six more families at 900000, 1,000 cases:
+  0 differ. Same instructions and time as 0.3.3 (Lean export, 12 pairs).
+- `make kernel-fuzz` stops at slean's new family `numbers` (added
+  2026-12-27): nothing in it reaches our recorder, so it tests nothing
+  here yet. Name the other families, or teach `tools/fuzz` about it.
 - `make slean-kernel` differs on 1 of 20 fixtures
   (`fast_kernel_queries`): equal terms come back in another form. No
   verdict changes.
@@ -97,8 +107,8 @@ earlier recommendation to do the reader first.
 
 **Evidence for 0.3.3.** Tests and oracles passed in CI (run 51728635880).
 The Mac package checked Lean and Mathlib for 4.37.0 and 4.38.0-rc1, up to
-845,099 declarations, with 0 errors. The last random comparison with stock
-Lean recorded here is from 0.3.2; run it again before the next release.
+845,099 declarations, with 0 errors. Random comparison with stock Lean:
+2026-12-27, on the working branch (above).
 
 **Where to look**
 

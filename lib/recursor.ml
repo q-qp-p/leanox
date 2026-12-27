@@ -319,9 +319,15 @@ let generate ?auxiliary ?(cases_on=false) ?construct ?(positive=true) c all =
      match cases with
      | [||] -> true
      | [|k|] ->
+         (* A field that is data must be an argument of the result as it
+            stands: Lean does not look under an annotation. *)
+         let annotated = match (lookup c k.ctor).kind with
+           | Constructor k -> k.annotated | _ -> [] in
+         let bare = List.rev k.result_indices
+           |> List.filteri (fun i _ -> not (List.mem i annotated)) in
          List.for_all (fun x ->
            Level.zero (sort c (infer c false (local_type x))) ||
-           List.exists ((==) x) k.result_indices) k.fields
+           List.exists ((==) x) bare) k.fields
      | _ -> false)
   in
   let k = match permissions with
