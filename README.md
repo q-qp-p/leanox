@@ -227,8 +227,13 @@ every module with the current compiler.
 Full Mathlib compilation and stock import compatibility remain open.
 
 `make kernel-fuzz CASES=2000 SEED=1` asks both kernels the same random
-questions, from slean's generators in its clone: stock Lean's verdict on
-each declaration must be LeanOx's, at one worker and at eight.
+questions from slean's generators. LeanOx must agree with stock Lean
+on each recorded declaration at one worker and at eight. Run
+`make kernel-fuzz FAMILY=numbers CASES=2000` for products, divisions
+and greatest common divisors. The numeric families each run one
+generator case per 20 requested, at least one, since each asks dozens
+of kernel questions. Compiled code and Meta digests are outside this
+comparison. An empty mode fails the run.
 `make slean-kernel` compares Lean and LeanOx on twenty source fixtures
 from the slean checkout in `~/src/lean/slean`. Set `SLEAN` to use a
 different checkout. It needs no Rust build. The ordinary oracle suite

@@ -16,15 +16,19 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 
 MODES = {
     'equations': [{}, {'KERNEL_FUZZ_BAD': '1'}, {'KERNEL_FUZZ_DECLS': '1'}, {'KERNEL_FUZZ_ASK': '1'}],
     'inductive': [{}, {'KERNEL_FUZZ_ODD': '1'}],
+    # Without an explicit mode numbers prints a digest of zero. Run each
+    # kernel mode by itself so a missing mode cannot hide behind another.
+    'numbers': [{'KERNEL_FUZZ_' + op: '1'} for op in ('PRODUCTS', 'DIVISIONS', 'GCDS')],
 }
-# The arithmetic family asks 48 large questions a case.
-SHARE = {'arithmetic': 20}
+# The numeric families ask dozens of large questions per case, including
+# the neighbouring wrong answers added by Recorder.whnf.
+SHARE = {'arithmetic': 20, 'numbers': 20}
 # LeanOx refuses numbers past its own size limit, which is below Lean's.
 BUDGET = 'numeral budget'
 # Its verdicts depend on what Lean's caches held from earlier questions.
@@ -41,7 +45,7 @@ args.add_argument('--seed', type=int, default=1)
 args.add_argument('--cases', type=int, default=200)
 args.add_argument('--keep', type=Path)
 args.add_argument('families', nargs='*')
-args = args.parse_args()
+args = args.parse_intermixed_args()
 
 leanox = args.leanox.resolve()
 source = args.slean / 'tests/kernel-fuzz'
@@ -55,7 +59,8 @@ library = toolchain / 'lib/lean'
 
 
 def lean(directory, name, settings):
-    env = os.environ | {'LEAN_PATH': str(directory)} | settings
+    env = {k: v for k, v in os.environ.items() if not k.startswith('KERNEL_FUZZ_')}
+    env.update({'LEAN_PATH': str(directory)}, **settings)
     return subprocess.run([toolchain / 'bin/lean', '-o', f'{name}.olean', f'{name}.lean'],
                           cwd=directory, env=env, text=True, capture_output=True)
 
@@ -93,31 +98,38 @@ def refused(directory, jobs):
     count = re.search(r'(\d+) declarations, (\d+) errors', out)
     if not count or run.returncode not in (0, 1) or int(count[2]) != len(found):
         sys.exit(f'LeanOx did not finish: exit {run.returncode}\n{out[-3000:]}')
-    return found
+    # A block's constructors and recursors are named after it. Index
+    # each error by its dotted prefixes once, instead of rescanning every
+    # error for every question (thousands of each for numbers).
+    reasons = defaultdict(list)
+    for name, why in found.items():
+        prefix = name
+        while prefix:
+            reasons[prefix].append(why)
+            prefix = prefix.rpartition('.')[0]
+    return reasons
 
 
 def compare(directory, family, settings):
+    mode = ' '.join(k.removeprefix('KERNEL_FUZZ_').lower() for k in settings) or 'plain'
     settings = {'KERNEL_FUZZ_SEED': str(args.seed),
                 'KERNEL_FUZZ_COUNT': str(max(1, args.cases // SHARE.get(family, 1)))} | settings
     verdicts, skipped = record(directory, family, settings)
     if not verdicts:
-        sys.exit(f'{family}: nothing was recorded')
+        sys.exit(f'{family} {mode}: nothing was recorded')
     wrong = 0
     for jobs in (1, 8):
         found = refused(directory, jobs)
         for names, verdict in verdicts.items():
-            # A block's constructors and recursors are named after it.
-            reasons = [(n, why) for n, why in found.items()
-                       if any(n == m or n.startswith(m + '.') for m in names)]
-            if verdict == 'accept' and any(BUDGET in why for _, why in reasons):
+            reasons = [why for name in names for why in found.get(name, ())]
+            if verdict == 'accept' and reasons and all(BUDGET in why for why in reasons):
                 skipped['over budget'] += jobs == 1
             elif (verdict == 'reject') != bool(reasons):
                 wrong += 1
                 print(f'  -j {jobs} {names[0]}: Lean {verdict}s, LeanOx '
-                      + (f'refuses: {reasons[0][1][:200]}' if reasons else 'accepts'))
+                      + (f'refuses: {reasons[0][:200]}' if reasons else 'accepts'))
     counts = Counter(verdicts.values())
-    mode = ' '.join(k.removeprefix('KERNEL_FUZZ_').lower() for k in settings if k[12:] not in ('SEED', 'COUNT'))
-    print(f'{family} {mode or "plain"}: {counts["accept"]} accepted, {counts["reject"]} refused, '
+    print(f'{family} {mode}: {counts["accept"]} accepted, {counts["reject"]} refused, '
           f'skipped {dict(skipped)}, {wrong} differ', flush=True)
     return wrong
 

@@ -1,5 +1,27 @@
 # LeanOx development handoff
 
+**2026-12-27 resume · Numeric coverage.** Candidate e15f678 pushed to
+checkpoint/simp-index and verified at origin. Logs in
+`/tmp/leanox-next.uLJUn4/`. The unmodified e15f678 release executable is
+checkpoint. Shell 47693 runs equations, inductive, long, proofs, shapes
+and variables with seed 1, 2,000 cases (rest.log, status). The four
+equation and two inductive modes passed. The numbers run completed
+(num.log). Next fix the slean-kernel query differences (queries.log)
+and check the focused frontend fixture. No main push or release.
+
+## 2026-12-27 · Exercise all three kernel modes of numbers
+
+At slean 302d8b49c0 the generator without flags gives zero twice and
+records nothing (test-NONE.log). With one kernel flag at a time and
+seed 1, CASES=2000, stock recorded 3,596 product, 4,400 division and
+6,400 gcd verdicts. All 14,396 match LeanOx at 1 and 8 workers.
+Zero skips. Reproduce with `make kernel-fuzz FAMILY=numbers CASES=2000`.
+The driver now indexes refusals by name prefix, isolates each mode and
+accepts the Makefile's option order on Python 3.9.6 as well. The
+numeric tests ran with that Python and the same slean generator tree
+as 5c16663855. The reference runner's Meta and compiled arithmetic
+digests are separate from this kernel comparison.
+
 **2026-12-27 resume · Reader verified.** The reader checkpoint is
 the current candidate. Corrected baseline c16463f. No live jobs or
 uncommitted experiments. Logs and binaries in `/tmp/leanox-astra.0fAz9v/`.

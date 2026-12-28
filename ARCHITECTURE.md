@@ -1755,6 +1755,15 @@ during inference remains open.
 [Probe.Declarations](test/data/ir/Probe/Declarations.lean)
 compares exceptions and environment visibility with the pinned kernel.
 
+[Random kernel comparisons](tools/kernel_fuzz.py) generate questions
+with stock Lean. [Recorder](tools/fuzz/Recorder.lean) encodes a
+successful numeric reduction as an equality by reflexivity and also
+tries the next number as a negative control. The driver selects each
+kernel mode of slean's numbers generator separately. A digest printed
+by a generator is never evidence of a check. Every mode must yield
+recorded questions. Diagnostics on constructors and recursors count
+against their enclosing declarations, indexed by dotted name prefixes.
+
 [Ir_kernel_query](lib/ir_kernel_query.ml) implements `Kernel.check`,
 `Kernel.whnf` and `Kernel.isDefEq` with the substitution checker.
 Each call owns its terms, local definitions and syntax. It follows
