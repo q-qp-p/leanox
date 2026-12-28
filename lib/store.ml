@@ -179,6 +179,16 @@ let[@inline] projection_index i =
 
 (* The support of a binder body seen from outside the binder. *)
 let under m = if m land beyond <> 0 then (m lsr 1) lor beyond lor (beyond lsr 1) else m lsr 1
+
+(* The numbers of all else than terms, and lines, are below [most]. A
+   worker numbers its own after the store's, so with [most] of each the
+   sum still fits 32 bits. [numbered] is the number of the next thing
+   after [n] of a kind. *)
+let most = 1 lsl 30
+let numbered what n =
+  if n >= most then failwith ("too many " ^ what ^ " to number"); n
+let next what xs = numbered what (Dynarray.length xs)
+
 let zero = 0 and succ = 1 and max = 2 and imax = 3 and param = 4
 
 let ( .%() ) = Ints.get and ( .%()<- ) = Ints.set
@@ -325,23 +335,33 @@ let clear s a =
 let arena_level s a k x y =
   let r = Int_table.find a.level_ids k x y in
   if r >= 0 then r else begin
-    let i = Array.length s.levels / 3 + a.alevels.len / 3 in
+    let i = Array.length s.levels / 3 + numbered "levels" (a.alevels.len / 3) in
     push3 a.alevels k x y; Int_table.add a.level_ids k x y i; i
   end
 let arena_list s a key =
   match Hashtbl.find_opt a.list_ids key with
   | Some i -> i
   | None ->
-      let i = Array.length s.lists + Dynarray.length a.alists in
+      let i = Array.length s.lists + next "level lists" a.alists in
       Dynarray.add_last a.alists (Array.of_list key); Hashtbl.add a.list_ids key i; i
-let arena_nat s a n = Dynarray.add_last a.anats n; Array.length s.nats + Dynarray.length a.anats - 1
-let arena_str s a x = Dynarray.add_last a.astrs x; Array.length s.strs + Dynarray.length a.astrs - 1
+let arena_nat s a n =
+  let i = Array.length s.nats + next "numerals" a.anats in Dynarray.add_last a.anats n; i
+let arena_str s a x =
+  let i = Array.length s.strs + next "strings" a.astrs in Dynarray.add_last a.astrs x; i
 let arena_param s a name =
   match Hashtbl.find_opt a.param_ids name with
   | Some i -> i
   | None ->
-      let i = Array.length s.params + Dynarray.length a.aparams in
+      let i = Array.length s.params + next "universe names" a.aparams in
       Dynarray.add_last a.aparams name; Hashtbl.add a.param_ids name i; i
+
+(* Terms hold these numbers in 32 bits, whoever made the store. *)
+let check_numbers s =
+  let check what n = if n > most then failwith ("too many " ^ what ^ " to number") in
+  check "declarations" (Array.length s.decls);
+  check "levels" (Array.length s.levels / 3); check "level lists" (Array.length s.lists);
+  check "numerals" (Array.length s.nats); check "strings" (Array.length s.strs);
+  check "universe names" (Array.length s.params)
 
 (* Reading them: one test, for what is read rarely and remembered. *)
 let[@inline] level_at s a l k =
@@ -473,8 +493,11 @@ let empty edition =
     matchers = [||]; known = known (fun _ -> -1); proofs = [||]; chunks = chunks 0;
     decode = (fun _ _ _ -> invalid_arg "Store.decode: an empty store"); checked = ignore }
 
-(* Lines are kept in 32 bits, the last for a constant with none. *)
-let[@inline] line_word line = Int.min line 0x3FFFFFFF
+(* A line as [latest] keeps it, and as a worker's limit is given: both
+   sides of that comparison come from here. A constant that is not
+   declared has the line [max_int] and stands after all others. Clipping
+   a real line would let a declaration use a later one. *)
+let[@inline] line_word line = if line = max_int then most else numbered "lines" line
 (* By literal kind, the last line of the constants [names] gives it. *)
 let literal_lines names line_named =
   let line k = List.fold_left (fun l s -> Stdlib.max l (line_named s)) 0 (names k) in

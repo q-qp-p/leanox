@@ -25,9 +25,16 @@ let[@inline] get64 (a : t) i = Int64.of_int32 (Bigarray.Array1.unsafe_get a i)
 let[@inline] set (a : t) i v = Bigarray.Array1.unsafe_set a i (Int32.of_int v)
 let fill (a : t) v = Bigarray.Array1.fill a (Int32.of_int v)
 
+(* [set] keeps the low 32 bits, so whoever stores a number must know that
+   it fits. An array that grows never gets longer than this. Places in
+   one, and the numbers of what is kept in one, then fit by themselves. *)
+let longest = 0x7FFFFFFF
+
 (* A copy at least [extra] longer and at least twice as long. *)
 let grow (a : t) extra fill =
-  let b = make (2 * length a + extra) fill in
+  let least = length a + extra in
+  if least > longest then failwith "too many values: a table's places no longer fit 32 bits";
+  let b = make (Int.min longest (length a + least)) fill in
   Bigarray.Array1.blit a (Bigarray.Array1.sub b 0 (length a)); b
 
 let of_array (xs : int array) n : t =

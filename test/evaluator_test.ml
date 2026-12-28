@@ -63,7 +63,7 @@ let () =
   start w ~fuel (decl "cycle");
   let probe () = ignore (evaluate "cycle"); true in
   if attempt w 10_000 probe <> -1 then failwith "cyclic probe decided conversion";
-  if get_sp w <> 0 || Hashtbl.length w.active <> 0 then failwith "probe retained a call";
+  if get_sp w <> 0 || Ids.length w.active <> 0 then failwith "probe retained a call";
   (* Many nested identity applications visit the same key successively.
      Only re-entry before its previous evaluation finishes is a cycle. *)
   if evaluate "finite" <> mk_sort w 0 then failwith "finite beta reduction";

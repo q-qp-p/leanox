@@ -99,7 +99,7 @@ let visibility ~jobs ~edition ~ids ~lines ~node_base nodes latest =
      the proof terms they decode. Within a module, a term's operands
      come before it. *)
   let line c = S.line_word lines.(c) in
-  let line_named s = match Hashtbl.find_opt ids s with Some c -> line c | None -> 0x3FFFFFFF in
+  let line_named s = match Hashtbl.find_opt ids s with Some c -> line c | None -> S.line_word max_int in
   let literal = S.literal_lines (S.literal_constants edition) line_named in
   let late k a b c = S.latest_line latest ~line ~literal k a b c in
   ignore (Parallel.init ~jobs ~grain:1 count (fun m ->

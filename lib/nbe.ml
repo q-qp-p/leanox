@@ -131,7 +131,7 @@ let[@inline] set_nspine w v = Ints.set w.regs 4 v
 (* A worker that shares the processor's cache with others keeps less:
    on eight domains the smaller tables cost a few percent more
    operations and save more than that in time. *)
-let create ?(crowded=false) store = {
+let create ?(crowded=false) store = S.check_numbers store; {
   regs = (let r = Ints.make 32 0 in Ints.set r 2 unlimited; r);
   store; nodes = store.S.nodes;
   vals = Ints.make (val_width * 4096) 0;
@@ -199,6 +199,7 @@ let tick w =
   end
 
 let grow a n fill =
+  if Array.length a + n > Ints.longest then fail "too many universe levels or locals";
   let b = Array.make (2 * Array.length a + n) fill in
   Array.blit a 0 b 0 (Array.length a); b
 
@@ -480,7 +481,7 @@ let of_z w n =
     let i = match Hashtbl.find_opt w.big_ids n with
       | Some i -> i
       | None ->
-          let i = Dynarray.length w.bigs in
+          let i = S.next "numerals" w.bigs in
           Dynarray.add_last w.bigs n; Hashtbl.add w.big_ids n i; i in
     intern w vbig i 0 0 false
   end
@@ -490,7 +491,7 @@ let of_text w tag s =
   let i = match Hashtbl.find_opt w.str_ids s with
     | Some i -> i
     | None ->
-        let i = Dynarray.length w.strs in
+        let i = S.next "strings" w.strs in
         Dynarray.add_last w.strs s; Hashtbl.add w.str_ids s i; i in
   intern w tag i 0 0 false
 let of_string w s = of_text w vstr s
@@ -547,7 +548,6 @@ let intern_run w f before from lo m first stop =
     for j = first to stop - 1 do if is_open w (Ints.get stack j) then opened := true done;
     let start = get_nspine w + (if from = 0 then 0 else 1) in
     let top = start + m + k in
-    if top > 0x7FFFFFFF then fail "too many arguments in one declaration";
     if top > Ints.length w.spine then w.spine <- Ints.grow w.spine (m + k + 1) 0;
     let spine = w.spine in
     if from > 0 then Ints.set spine (start - 1) before;
@@ -651,7 +651,6 @@ let[@inline] save ~near w t m top xs at =
 (* Where [n] more values go in the spine pool. *)
 let room_for_values w n =
   let start = get_nspine w in
-  if start + n > 0x7FFFFFFF then fail "too many values in one declaration";
   if start + n > Ints.length w.spine then w.spine <- Ints.grow w.spine n 0;
   set_nspine w (start + n);
   start
@@ -698,7 +697,9 @@ and[@inline always] closure_of ~near w kind t m top sub =
 
 (* The key inference results are kept under: the universe scope, for a
    term that mentions universe parameters, and the mode, since what is
-   allowed differs between safe, partial and unsafe declarations. *)
+   allowed differs between safe, partial and unsafe declarations. Two
+   bits hold the mode, so a scope has 29 of the 31 there are. *)
+let scopes = 1 lsl 29
 let[@inline] ikey w h = ((if h land 16 <> 0 then w.scope else 0) lsl 2) lor w.mode
 
 (* A placeholder for a variable its scope never mentions. *)
@@ -2239,11 +2240,12 @@ let start w ~fuel (d : S.decl) =
   if get_nvals w > w.session || w.hidden || (constructor && w.newest >= d.line) then reset w;
   w.abstract <- (if constructor then d.line else -1);
   (match d.kind with S.Induct _ | S.Ctor _ -> () | _ -> w.newest <- max w.newest d.line);
+  if d.scope >= scopes then fail "too many lists of universe names";
   close_to w 0;
   set_budget w (unlimited); w.eager <- false;
   (* Lean checks an opaque constant as safe code whatever its mark. *)
   w.mode <- (match d.kind with S.Opaque _ -> S.safe | _ -> d.safety);
-  set_sp w (0); w.allowance <- min fuel unlimited; set_fuel w w.allowance; w.limit <- d.line; w.scope <- d.scope; w.params <- d.params
+  set_sp w (0); w.allowance <- min fuel unlimited; set_fuel w w.allowance; w.limit <- S.line_word d.line; w.scope <- d.scope; w.params <- d.params
 
 (* A term of the declaration must be closed and mention only what is
    visible. Inference repeats the second test for each constant it

@@ -268,7 +268,9 @@ module Names = struct
                     spelled = Dynarray.create () }
   let length t = Dynarray.length t.prefixes
 
+  (* The number of a name is part of a key of [Copies]. *)
   let add t prefix part spelled =
+    ignore (Store.next "names" t.prefixes);
     Dynarray.add_last t.prefixes prefix; Dynarray.add_last t.parts part;
     Dynarray.add_last t.spelled spelled
 

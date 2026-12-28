@@ -186,7 +186,7 @@ let[@inline always] finish ~edition b ids ~term (ds : 'e Env.declaration iarray)
 let lines ids (ds : 'e Env.declaration iarray) =
   let constant name = Option.value ~default:(-1) (Hashtbl.find_opt ids name) in
   let line i =
-    if i < 0 then 0x3FFFFFFF else Stdlib.min (Iarray.get ds i).line 0x3FFFFFFF in
+    Store.line_word (if i < 0 then max_int else (Iarray.get ds i).line) in
   (* An export need not declare what only the kernel's own reductions
      of a literal mention. *)
   let names k = if k = Store.nat then ["Nat"] else if k = Store.str then ["String"] else ["ByteArray"] in

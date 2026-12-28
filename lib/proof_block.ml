@@ -21,6 +21,7 @@ let term_words = S.width
 
 let push_bytes out s =
   let n = String.length s in
+  if n > Ints.longest then failwith "store cache: a string's length does not fit 32 bits";
   S.push out n;
   for j = 0 to (n + 3) / 4 - 1 do
     let byte k = if 4*j + k < n then Char.code s.[4*j + k] else 0 in
