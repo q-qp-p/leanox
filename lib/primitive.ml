@@ -33,6 +33,14 @@ let binary =
   List.iter (fun (name,op) -> Hashtbl.add table name op) operations;
   fun name -> Hashtbl.find_opt table name
 
+(* leanprover/comparator also pins six names that need no comparison here.
+   [Nbe] never looks at String.mk: a literal is spelled with
+   String.ofList. An argument under eagerReduce is compared in another
+   order, by the same rules. [Recursor.domain] erases optParam, autoParam,
+   outParam and semiOutParam from the types of a recursor's parameters,
+   indices and fields. Each of those stands again as an argument where the
+   whole type is expected, and the recursor's type is inferred, so under
+   another meaning of the name it is refused (test/marker_names.py). *)
 let roots = List.map fst operations @ [
   "Nat"; "Nat.zero"; "Nat.succ"; "Nat.rec";
   "Bool"; "Bool.true"; "Bool.false"; "Bool.and"; "Bool.or"; "Bool.not"; "Bool.beq";
