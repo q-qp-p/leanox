@@ -1,11 +1,27 @@
 # LeanOx development handoff
 
-**2026-12-27 resume · Legacy conversion.** Evidence under
-`/tmp/leanox-astra.0fAz9v/`. Baseline 3144492. Shell 59168
-replays check2 (check2-hist.log and check2-arena.log). Reader
-and spine are uncommitted trials. Init A/B shell 61035 writes
-spine-init.log and spine-one.log. Next compare against check2,
-drop losing experiments and run the complete suites. No submission.
+**2026-12-27 resume · Recursive calls.** Logs in `/tmp/leanox-astra.0fAz9v/`.
+Baseline d5f3ab4 plus the recursive head fix is fixed2. Reader changes
+still in the worktree. Shell 96081 builds fast2 and runs bench2.sh
+(progress, init8.log, init1.log, legacy.log, math8.log and *.math.stats).
+Cancelled the waiting measure.sh wrapper, 65554. Shell 64943 passed
+tests but found the regression in final-oracle.log. Shell 96978 waits
+for that suite to finish then reruns tests2.log and oracle2.log. Check
+result for exit codes. Verify processes before restarting. The original
+fast passed both replays (fast-hist.log and fast-arena.log), including
+all 502 scored answers. Retry fuzz serially after stopping 68536 during
+arithmetic for memory pressure. The numbers and fast_kernel_queries
+coverage questions remain open. No submission.
+
+## 2026-12-27 · Keep unsafe recursive calls finite
+
+The PartialBlock oracle imports DiscrTree.Basic. Its generated
+mergeTries._unsafe_rec exhausted the budget on d5f3ab4. Reproduce
+with `sh /tmp/leanox-astra.0fAz9v/quickmerge BINARY` on Lean 4.37.
+The original baseline passes with 5,000 steps. A late comparison
+in the delta loop still failed. An early probe confined to partial
+and unsafe heads passes at that budget on fixed2. No change to the
+rules for exported safe declarations.
 
 ## 2026-12-27 · Preserve legacy proof projections and conversion order
 

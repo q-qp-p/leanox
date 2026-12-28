@@ -85,8 +85,10 @@ syntax. The elaborator also uses this checker. For exports,
 data and inspect whether the proof is already a constructor. Leave
 projections intact until reduction asks for the field. Compare matching
 projections before forcing both structures. For an early congruence test
-on a definition or recursor, only identical arguments or structurally
-matching lambda closures suffice. In the ordinary delta loop regular
+on a safe definition or recursor, only identical arguments or structurally
+matching lambda closures suffice. For partial and unsafe heads, first
+try bounded argument comparison. Otherwise even equal recursive calls
+can unfold forever. In the ordinary delta loop regular
 definitions can compare arguments before unfolding. Abbreviations unfold
 first. Compare proof arguments too, since checking against one expected
 proposition does not ensure the two inferred propositions compare equal.

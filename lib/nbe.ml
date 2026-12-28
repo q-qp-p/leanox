@@ -1598,8 +1598,12 @@ and defeq_core w a b =
   (* Try congruence before unfolding a definition or firing a recursor.
      Two copies of the same step closure can otherwise force the entire
      recursion. A failed probe says nothing about the selected branch. *)
-  if same_head w a b && (if w.renovated then probe_args w a b else copied_args w a b)
-  then true else
+  if same_head w a b && begin
+    (* Even before 4.38, partial and unsafe definitions need the probe.
+       Unfolding equal recursive calls in lockstep may never terminate. *)
+    if w.renovated || w.store.decls.(va w (va w a)).safety <> S.safe
+    then probe_args w a b else copied_args w a b
+  end then true else
   if projected w a b then true else
   let a' = whnf_core w a and b' = whnf_core w b in
   if a' <> a || b' <> b then defeq w a' b' else
