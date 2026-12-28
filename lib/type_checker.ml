@@ -187,6 +187,38 @@ let same_telescope outer inner = match outer.node,inner.node with
   | Lam _,Lam _ | Pi _,Pi _ | Let _,Let _ -> true
   | _ -> false
 
+(* A defined local keeps its declared type and can unfold to its value.
+   Fresh ids belong to the checker, so siblings never see this binding. *)
+let fresh_let c d v =
+  let x = fresh c.a d in
+  let defs = match c.local_defs with
+    | Some defs -> defs
+    | None -> let defs = Ids.create 8 in c.local_defs <- Some defs; defs in
+  Ids.add defs x.id v;
+  x
+
+let result_type c binder body ty =
+  match c.a.syntax with
+  | Some syntax when not (same_telescope binder body) -> syntax.result_type c.a ty
+  | _ -> ty
+
+let under_lambda c binder d body visit =
+  let x = fresh c.a d in
+  let ty = result_type c binder body (visit x) in
+  rebind c.a binder (Pi (d,abstract c.a x ty))
+
+let under_let c binder d v body visit =
+  match c.a.syntax with
+  | None -> visit v
+  | Some _ ->
+      (* A query must expose the let, in its original scope, exactly
+         when the inferred result depends on it. The body is closed
+         before abstraction, so any loose index afterwards is ours. *)
+      let x = fresh_let c d v in
+      let ty = result_type c binder body (visit x) in
+      let b = abstract c.a x ty in
+      if b.loose = 0 then ty else rebind c.a binder (Let (d,v,b,false))
+
 (* Cache a small domain per bound for one decision. The proof of i < n
    starts at i+1 ≤ i+1 and steps up to n. The caller bounds the quadratic
    proof construction and falls back to Lean for larger domains. *)
@@ -336,12 +368,15 @@ and reduce_head c e finish =
                 | None ->
                let major_pos = r.prefix + r.indices in
                let major = List.nth args major_pos in
-               (* Lean 4.36 reduces a structure before eta expansion, so
-                  queries see the actual fields of a reducible constructor.
-                  Conversion can project directly from the original major.
+               (* Deciding whether the major premise is a proof needs
+                  its type even in a query. In particular, a missing
+                  local can be neutral but cannot supply that type. *)
+               let reduce_major x =
+                 if is_prop c (infer c false x) then x else whnf c x in
+               (* Expose actual structure fields for a syntax query.
                   K reduction has its own test before reduction below. *)
                let major = match c.a.syntax,r.rules with
-                 | Some _,[_] when not r.k && r.indices = 0 -> whnf c major
+                 | Some _,[_] when not r.k && r.indices = 0 -> reduce_major major
                  | _ -> major in
                let constructor v =
                  let h,fields = spine v in
@@ -385,9 +420,7 @@ and reduce_head c e finish =
                let rule,fields = match rule with
                  | Some _ -> rule,fields
                  | None ->
-                     (* Lean 4.37's kernel does not reduce a proof here. *)
-                     let proof = c.a.syntax = None && is_prop c (infer c false major) in
-                     let v = if proof then major else whnf c major in
+                     let v = reduce_major major in
                      constructor (match v.node with
                        | Nat n -> nat_view c n
                        | Str s when not (renovated c) -> whnf c (string_view c s)
@@ -535,10 +568,10 @@ and reduce_head c e finish =
                                    | Primitive.Number f -> nat c (f m n)
                                    | Predicate f -> const c (if f m n then "Bool.true" else "Bool.false"))
                               | _ -> unfold ())
-                         | _ when name = "Nat.add" ->
+                         | _ when name = "Nat.add" && c.a.syntax = None ->
                              (* Expose one constructor of a symbolic sum.
-                                Unfolding the recursor behind every successor
-                                forces the entire offset just to see its head. *)
+                                Syntax queries need Lean's actual recursor
+                                under that constructor. *)
                              (match (whnf c y).node with
                               | Nat n when Z.equal n Z.zero -> whnf c x
                               | Nat n when Z.sign n > 0 ->
@@ -626,12 +659,10 @@ and infer_here c check e =
         mk c (Sort (Level.imax u v))
     | Lam (d,b) ->
         if check then ignore (sort c (visit d));
-        let x = fresh c.a d in
-        let result = infer_body c check e x b in
-        rebind c.a e (Pi (d,abstract c.a x result))
+        under_lambda c e d b (fun x -> infer_body c check e x b)
     | Let (d,v,b,_) ->
         if check then (ignore (sort c (visit d)); expect c v d);
-        infer_body c check e v b
+        under_let c e d v b (fun x -> infer_body c check e x b)
     | Proj (s,i,x) ->
         let ty = whnf c (visit x) in
         let h,args = spine ty in
@@ -710,21 +741,18 @@ and infer_body c check binder x body =
         | Lam (d,b) ->
             let d = close d in
             if check then ignore (sort c (infer c true d));
-            let local = fresh c.a d in
-            let result = scope n e local b in
-            rebind c.a e (Pi (d,abstract c.a local result))
+            under_lambda c e d b (fun x -> scope n e x b)
         | Pi (d,b) ->
             let d = close d in
             let u = sort c (infer c check d) in
             let v = sort c (scope n e (fresh c.a d) b) in
             mk c (Sort (Level.imax u v))
         | Let (d,v,b,_) ->
-            let v = close v in
+            let d = close d and v = close v in
             if check then begin
-              let d = close d in
               ignore (sort c (infer c true d)); expect c v d
             end;
-            scope n e v b
+            under_let c e d v b (fun x -> scope n e x b)
         | _ -> infer_here c check (close e))
     in
     (* Once the binder chain ends, close the remaining term once. This

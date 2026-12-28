@@ -1,13 +1,39 @@
 # LeanOx development handoff
 
-**2026-12-27 resume · Numeric coverage.** Candidate e15f678 pushed to
-checkpoint/simp-index and verified at origin. Logs in
-`/tmp/leanox-next.uLJUn4/`. The unmodified e15f678 release executable is
-checkpoint. Shell 47693 runs equations, inductive, long, proofs, shapes
-and variables with seed 1, 2,000 cases (rest.log, status). The four
-equation and two inductive modes passed. The numbers run completed
-(num.log). Next fix the slean-kernel query differences (queries.log)
-and check the focused frontend fixture. No main push or release.
+**2026-12-27 resume · Query syntax.** Query fix follows c1f78a2.
+Release tests and slean kernel fixtures passed. Logs and binaries in `/tmp/leanox-next.uLJUn4/`,
+exit codes in status. Shell 84219 running @oracle (oracle-q2.log).
+Paired comparisons finished for Init and Lean (progress, ab-*.log).
+Shell 41578 measuring repeated open applications in a disposable
+build only (profile-at.log). Verify PIDs before restarting.
+
+In `/tmp/leanox-astra.0fAz9v/probe/` only, three evaluator experiments
+on e15f678, sources saved as rec-nbe.ml, depth-nbe.ml and beta-nbe.ml.
+The seed 1 run passed through proofs. Stopped my checker on shapes
+after sampling (rest.log, shape-sample). Six extra refusals at
+--fuel 500 were all stock accepts (stock-shapes.log). Saved
+shapes/Case.olean and minimal RecCopy.lean. rec1 matches shapes and
+variables at both widths (remaining.log), all 614 histories
+(hist-rec1.log). Depth ranks remove a quadratic scan (bs-base.log,
+bs-depth.log). beta stops the anonymous Quot loop before stack
+exhaustion (neg-beta.log). New evaluator and recursor tests pass in
+the probe (units.log). Next integrate these, rerun comparisons
+including Mathlib. No release or Arena change.
+
+## 2026-12-27 · Preserve syntax in kernel query results
+
+Baseline `make slean-kernel` failed on fast_kernel_queries (queries.log).
+Old ir0 also fails the new Queries.lean test (qcontrol.log). The query
+checker now keeps typed let locals, abstracts them from the inside out,
+and drops dead lets after Lean's limited beta reduction. A symbolic sum
+exposes its actual recursor. A neutral local needs no declaration until
+the kernel asks for its type. Proof checking still has no IR evaluator.
+
+The first version passed the slean fixtures but failed the no-op
+traversal in ir_expr_test. Stopped that oracle, split constructing a
+let from preserving an unchanged one and rebuilt. Release q2 passed
+dune runtest (tests-q2.log), the new regression (qtest2.log) and all
+20 slean kernel fixtures at 302d8b49c0 (qfixtures2.log).
 
 ## 2026-12-27 · Exercise all three kernel modes of numbers
 

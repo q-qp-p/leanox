@@ -1778,7 +1778,14 @@ lambda inference carry the source to the new binder, even when two
 binders have identical kernel children.
 [Ir_query_syntax](lib/ir_query_syntax.ml) gives an annotated occurrence
 its own id, sharing its kernel node with the underlying expression.
-It retains the original metadata maps across substitution. Weak-head
+It retains the original metadata maps across substitution. For a
+query, a let-bound local carries both the declared type and its
+definition. At the end of a lambda or let telescope, the syntax hook
+performs Lean's limited beta reduction of the inferred type. A let is
+rebuilt only if that type still mentions the local. The same operation
+that closes the binder detects that dependency. [Queries](test/data/front/Queries.lean)
+also checks the recursor beneath a symbolic sum. Only ordinary
+conversion may abbreviate that sum by its next successor. Weak-head
 reduction consumes the outer annotation. Lean's constructors rebuild
 the answer with its names, annotations and cached flags. The checker
 has no IR evaluator for proofs. The flat store has no syntax table.

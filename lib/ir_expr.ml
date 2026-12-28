@@ -22,9 +22,12 @@ let rebuild_app (ctx:context) e g x =
   if same g (field e 0) && same x (field e 1) then e
   else ctx.call "Lean.mkAppEx" [g;x]
 
-let rebuild_let (ctx:context) e t v b =
+let make_let (ctx:context) source ~nondep t v b =
+  ctx.call "Lean.mkLetEx" [field source 0;t;v;b;of_bool nondep]
+
+let rebuild_let ctx e t v b =
   if same t (field e 1) && same v (field e 2) && same b (field e 3) then e
-  else ctx.call "Lean.mkLetEx" [field e 0;t;v;b;of_int (byte e 8)]
+  else make_let ctx e ~nondep:(byte e 8 <> 0) t v b
 
 (* Visit left to right. Only the body of a binder sees another variable.
    Keep results in locals instead of building a list at every node. *)

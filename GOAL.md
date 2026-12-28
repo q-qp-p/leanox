@@ -150,8 +150,12 @@ books at 1 and 8 workers, including all first failures. Dropped the
 application hashing experiment. Disjoint row ranges and fixed-arity
 decoding cut median paired instructions 6.9% on Mathlib at eight
 workers against the repaired baseline. Elapsed ratios varied from
-0.824 to 1.330 on a busy Mac. Next repeat the [comparison](bench/astra1/reader.txt)
-on isolated Linux cores before deciding whether to submit. The Arena
+0.824 to 1.330 on a busy Mac. All 20 slean kernel fixtures at
+302d8b49c0 now agree with stock, including the inferred syntax of
+dependent lets. Next recover six stock accepts from slean's shapes
+generator on large symbolic recursions. Repeat the
+[comparison](bench/astra1/reader.txt) on isolated Linux cores
+before deciding whether to submit. The Arena
 entry stays at 0.3.3 for now.
 
 ## Strategy for the front end (decided 2026-12-14)

@@ -55,6 +55,7 @@ type arena = {
 and syntax = {
   inherit_binder : t -> t -> unit;
   annotate : arena -> t -> t -> t;
+  result_type : arena -> t -> t;
 }
 let vacant = { id = 0; loose = 0; top = 0; poly = false; node = Bound (-1) }
 let small_table = 256

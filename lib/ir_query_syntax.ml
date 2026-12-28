@@ -29,12 +29,31 @@ let wrap s arena data t =
   Ids.add s.metadata marked.id (data @ marks s t);
   marked
 
+(* Before closing a lambda or let telescope, Lean's cheap_beta_reduce
+   drops an applied lambda chain only if the remaining body is closed
+   or selects one argument. Metadata is visible in this syntax test. *)
+let result_type s arena t =
+  let rec collect f args =
+    match f.node with
+    | App (g,x) when marks s f = [] -> collect g (x::args)
+    | Lam _ when args <> [] -> peel f args []
+    | _ -> t
+  and peel f args bound =
+    match f.node,args with
+    | Lam (_,b),x::xs when marks s f = [] -> peel b xs (x::bound)
+    | _ when bound = [] -> t
+    | _ when f.loose = 0 -> apps arena f args
+    | Bound i,_ when marks s f = [] ->
+        (match List.nth_opt bound i with Some x -> apps arena x args | None -> t)
+    | _ -> t in
+  collect t []
+
 let hooks s : Term.syntax =
   let annotate arena old result =
     match marks s old with
     | [] -> result
     | data -> wrap s arena data result in
-  {inherit_binder=copy s.binders;annotate}
+  {inherit_binder=copy s.binders;annotate;result_type=result_type s}
 
 let decoder s names arena ?local ~label () =
   let on_binder t source = Ids.add s.binders t.id source in
@@ -73,7 +92,8 @@ let encode s (ctx:context) name ~whnf root =
     | App (f,x) -> call "Lean.mkAppEx" [expr f;expr x]
     | Pi (d,b) -> Ir_expr.binding ctx ~lambda:false (source s.binders e) (expr d) (expr b)
     | Lam (d,b) -> Ir_expr.binding ctx ~lambda:true (source s.binders e) (expr d) (expr b)
-    | Let (d,v,b,_) -> Ir_expr.rebuild_let ctx (source s.binders e) (expr d) (expr v) (expr b)
+    | Let (d,v,b,nondep) ->
+        Ir_expr.make_let ctx (source s.binders e) ~nondep (expr d) (expr v) (expr b)
     | Nat n -> call "Lean.mkLitEx" [obj 0 [|of_z n|]]
     | Str s -> call "Lean.mkLitEx" [obj 1 [|of_string s|]]
     | Bytes _ -> failwith "a byte array literal needs Lean 4.38"
