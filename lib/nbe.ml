@@ -11,6 +11,7 @@
    The design follows slean's evaluation kernel (itself after nano-lean
    and Gruszka). The rules are Lean's src/kernel/type_checker.cpp. *)
 module S = Store
+module Ids = Term.Ids
 
 let fail fmt = Printf.ksprintf failwith fmt
 
@@ -95,9 +96,9 @@ type worker = {
   wides : Int_table.t;          (* wide supports by store term, two halves, for every session *)
   arena : S.arena;              (* the proofs decoded in this session, see Store.proof *)
   arena_wides : Int_table.t;    (* wide supports of the arena's terms, for this session *)
-  fars : (int,Far_reads.t) Hashtbl.t;          (* by store term, see wide_support *)
-  arena_fars : (int,Far_reads.t) Hashtbl.t;    (* the same for this session's arena *)
-  active : (int, unit) Hashtbl.t;    (* unfinished deep beta calls, by closure *)
+  fars : Far_reads.t Ids.t;          (* by store term, see wide_support *)
+  arena_fars : Far_reads.t Ids.t;    (* the same for this session's arena *)
+  active : unit Ids.t;    (* unfinished deep beta calls, by closure *)
   mutable stack : Ints.t;       (* argument spines being applied *)
   mutable limit : int;
   mutable mode : int;           (* the safety of the declaration being checked *)
@@ -149,8 +150,8 @@ let create ?(crowded=false) store = {
   equal = Int_table.create 11; closed = Int_table.create 12; front = Ints.make (3 * (front_mask + 1)) (-1);
   masks = Int_table.create 10; wides = Int_table.create 8;
   arena = S.arena (); arena_wides = Int_table.create 4;
-  fars = Hashtbl.create 16; arena_fars = Hashtbl.create 16;
-  active = Hashtbl.create 16; stack = Ints.make 1024 0;
+  fars = Ids.create 16; arena_fars = Ids.create 16;
+  active = Ids.create 16; stack = Ints.make 1024 0;
   limit = 0; mode = S.safe; scope = 0; params = [||];
   renovated = store.S.edition = Edition.Lean_4_38;
   eager = false; allowance = 0;
@@ -170,7 +171,7 @@ let reset w =
   Memo_cache.clear w.level_memo;
   Memo_cache.clear w.infers; Frame_cache.clear w.evaluated; Frame_cache.clear w.typed;
   Ints.fill w.vtab 0; Ints.fill w.front (-1);
-  Hashtbl.clear w.active; Hashtbl.reset w.arena_fars;
+  Ids.clear w.active; Ids.reset w.arena_fars;
   Dynarray.clear w.bigs; Hashtbl.reset w.big_ids;
   Dynarray.clear w.strs; Hashtbl.reset w.str_ids
 
@@ -387,7 +388,7 @@ let rec wide_support w t =
       else if k = S.let_ then (reads (node w t 1); reads (node w t 2); reads_under (node w t 3))
       else if k = S.proj then reads (node w t 3);
       let r = if Far_reads.is_none !others then !mask else begin
-        Hashtbl.replace (if stored then w.fars else w.arena_fars) t !others;
+        Ids.replace (if stored then w.fars else w.arena_fars) t !others;
         !mask lor far
       end in
       Int_table.add wides t 0 0 (r land ((1 lsl 30) - 1));
@@ -399,7 +400,7 @@ let rec wide_support w t =
 (* The variables from [near] on. Asked after [wide_support]. *)
 and far_reads w t =
   if node w t 4 land S.beyond = 0 then Far_reads.none else
-  match Hashtbl.find_opt (if t < w.store.terms then w.fars else w.arena_fars) t with
+  match Ids.find_opt (if t < w.store.terms then w.fars else w.arena_fars) t with
   | Some r -> r
   | None -> Far_reads.none
 
@@ -1036,14 +1037,14 @@ and apply_from w f first stop =
 and eval_body w t top sub =
   if top < deep then eval w t top sub else begin
     let key = closure w vvalue t top sub in
-    if Hashtbl.mem w.active key then begin
+    if Ids.mem w.active key then begin
       if get_budget w <> unlimited then raise_notrace Out_of_budget;
       fail "cyclic beta reduction"
     end;
-    Hashtbl.add w.active key ();
+    Ids.add w.active key ();
     match eval w t top sub with
-    | r -> Hashtbl.remove w.active key; r
-    | exception exn -> Hashtbl.remove w.active key; raise exn
+    | r -> Ids.remove w.active key; r
+    | exception exn -> Ids.remove w.active key; raise exn
   end
 
 (* Apply a function to the arguments of an application. *)

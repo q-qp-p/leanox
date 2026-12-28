@@ -6,10 +6,14 @@ Lean Kernel Arena. Arena pull request 635 (9d00de8) was merged at 00:25:
 21.63 s). The leaders among full checkers are near 170 G and 6 s. `main`
 is still f1aa249; no release was made.
 
-Branch checkpoint/simp-index has the frames kernel (ea3fd45) and the
-commit with this entry. The full suites passed on ea3fd45; on the later
-commit they are started, not read yet: `chk/suites.{log,rc}` in the
-session's scratchpad. Next: cost per operation and the reader (below).
+Branch checkpoint/simp-index has the frames kernel (ea3fd45, 6fc5e33).
+The full suites passed on both. The commit after them keeps wide terms'
+far variables in Term.Ids and not in a generic Hashtbl: Mathlib export
+770 to 752 G in one pair at 8 workers. It passed the 614 histories, the
+Arena's 514 files and the 15 fuzz families; the suites were not repeated.
+Next: time it on x86 against 9d00de8 (from 03:27, Morrobay is shared).
+Open question there: OCAMLRUNPARAM=o=400 takes 722 G and 1 GB more.
+Of the kernel's time on Mathlib about 9% goes to universe levels.
 Next Arena entry: open by 07:17 for the merge at 08:17. Morrobay: ask rat
 for a turn; /w/cg.sh in leanox-arena counts instructions by function.
 
@@ -19,7 +23,8 @@ ea3fd45, then the near path of closures split from the far one. The three
 perf tests that 20e0751 made dearer are fixed in 6055bd6. All 54 perf
 files together, one worker, before the split: 293.8 to 269.1 G. Dearer:
 app-lam 0.2 to 8.1 G, let-ladder 0.2 to 1.9, discarded-argument-chain
-29.7 to 31.1. Not fixed.
+29.7 to 31.1. Not fixed. In app-lam thousands of nested binders each
+read nearly all variables outside them, and every closure copies them.
 
 Against 9d00de8, 8 workers, one or two runs on a Mac with load above 100:
 
