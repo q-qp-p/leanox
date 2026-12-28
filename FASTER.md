@@ -8074,3 +8074,47 @@ On Init with eight workers the first three pairs all took longer
 the median time ratio was 0.765. The initial elapsed loss did not
 repeat consistently. Keep the change for disjoint ownership and
 lower work per export. The elapsed-time goal remains open.
+
+## Decoding an export by the word (2026-12-27)
+
+Parsing the records alone took about a fifth of a check of the Mathlib
+export. The decimal loop spent 19 instructions a digit, on lines with 20
+to 27 digits, and every fixed piece of the grammar computed string lengths
+and bounds for four loads.
+
+- [Record.number](lib/record.ml) reads eight digits from one word; the
+  loop remains for longer numbers and the last bytes of a block. Astra's
+  trial with four digits at a time had cost 9% more. Parsing Init at one
+  worker: 8.32 to 5.47 billion instructions, with the unchecked grammar
+  words (one bounds check in front).
+- About 1% of the records, those outside the five common shapes, took a
+  quarter of the parsing in Yojson's lexer. `Record.plain` reads the JSON
+  that the exporter writes and leaves the rest to Yojson. Parsing Lean:
+  12.99 to 9.11 billion.
+- Sealing read children through a closure; now directly.
+
+| Mathlib 4.38 export | Before | After |
+| --- | ---: | ---: |
+| Instructions, M1 Max, 8 workers (0.3.4, one run each) | 1,192 G | 1,018 G |
+| Wall, x86 Linux VM on Morrobay, 8 workers (0.3.3, median of 4) | 38.9 s | 37.1 s |
+| User CPU, same runs | 254.8 s | 237.5 s |
+
+"Before" also lacks the disjoint reader ranges above. x86 ratios by round:
+0.995, 0.957, 0.934, 0.936.
+
+**Huge pages.** The large arrays ask Linux for them (`madvise`). On ARM
+Linux, checking Lean, 0.92 of the time in five noisy rounds. On Morrobay,
+turned off for the process with `prctl`, 0.966 of the old time against
+0.947 with them: at most a small gain in that VM. Kept, since it is one
+call and costs no memory there.
+
+Tried and dropped:
+
+- Asking for the next 64 MB of the file ahead (`posix_fadvise`): loading
+  took the same time, also with the disk held to 700 MB/s, and more system
+  time.
+- `space_overhead` 400 or 1000 in place of the default: 1.7% fewer
+  instructions on Mathlib for 0.5 to 1 GB more memory.
+- OxCaml's optional passes over the control flow graph: no change. The
+  register allocator `irc`: 0.4% fewer instructions on ARM; on x86 the
+  few runs were too noisy to tell.

@@ -155,8 +155,12 @@ workers against the repaired baseline. Elapsed ratios varied from
 dependent lets. Next recover six stock accepts from slean's shapes
 generator on large symbolic recursions. Repeat the
 [comparison](bench/astra1/reader.txt) on isolated Linux cores
-before deciding whether to submit. The Arena
-entry stays at 0.3.3 for now.
+before deciding whether to submit.
+
+**Submitted, 2026-12-27.** Commit 9d00de8 is proposed to the Arena (pull
+request 635): 14.6% fewer instructions than 0.3.4 on Mathlib, 5% less time
+than 0.3.3 on x86 Linux, all 502 scored files right. The six accepts from
+slean's shapes are recovered. Next is the kernel's own work.
 
 ## Strategy for the front end (decided 2026-12-14)
 

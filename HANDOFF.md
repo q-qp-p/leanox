@@ -1,9 +1,31 @@
 # LeanOx development handoff
 
-**2026-12-27 resume · 21:15, towards the Arena at 23:17.** The evaluator
-checkpoint below is verified and committed. The user asked for the next
-Arena entry by 23:17 PST, built on this work. Next: speed on x86 Linux,
-where the Arena runs, then the rehearsal and the pull request.
+**2026-12-27 resume · 22:50, submitted to the Arena.** Pull request
+[635](https://github.com/leanprover/lean-kernel-arena/pull/635) moves the
+entry from 5a43965 (0.3.3) to 9d00de8. The Arena merges at 00:17 and 08:17
+what has been open for an hour. Next: read its CI, then the board after
+the merge, which has the first Mathlib run. `main` is still at f1aa249
+(0.3.4 and its guide); no release was made. Uncommitted: nothing.
+Container leanox-arena on Morrobay now keeps an x86 Linux OxCaml switch
+in /w/opam (script /w/x86.sh TREE JOBS, about two minutes a build) and
+the submitted build in /w/next/cand; ask rat for a turn before using it.
+
+Open: checking is no faster than in 0.3.3, and is now over 70% of the
+instructions. Review 1's checkpoint 2 (one application, made cheap) is the
+place to go on. Checking while the file is still being read is what gave
+Orleans and PluPlu their last gains.
+
+## 2026-12-27 · Read digits and plain JSON by the word
+
+9d00de8. Measurements and dropped trials: FASTER, last section. Checks on
+that commit, all rc=0: dune runtest and @oracle with the AOT tools; the 614
+histories at 1 and 8 workers; the Arena's 514 files on macOS and on x86
+Linux, 502 of 502; seed 7 of every fuzz family, 1,000 cases, 0 differ;
+installed Lean 224,592 and 237,565 and Mathlib 833,255 and 845,099, 0
+errors. The number and JSON readers are compared with what they replace in
+test/reader_test.ml. gitlab.inria.fr answered 404 for Menhir, so
+tools/arena-build.sh and CI let opam use opam.ocaml.org/cache. Not run
+here from start to finish: tools/arena-build.sh after that change.
 
 ## 2026-12-27 · Compare captured syntax, and end a cyclic beta reduction
 

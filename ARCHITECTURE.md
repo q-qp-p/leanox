@@ -33,9 +33,12 @@ The design follows slean's separate term store, checker, build scheduling and re
    [Record](lib/record.ml) parses canonical applications and binders
    in place. Short fixed literals use two overlapping native reads,
    both inside the live block and together covering every byte.
-   The grammar cannot consume a newline. Each closing brace
-   must end the record or the worker finds the entire line and passes
-   it to JSON. Workers retain no borrowed slices into reused buffers.
+   A number of up to eight digits is one word of the block, checked
+   and converted at once. The grammar cannot consume a newline. Each
+   closing brace must end the record. Other records go through `plain`,
+   which reads JSON as the exporter writes it, and whatever that leaves
+   (escapes, spaces, large numbers) through the general JSON parser,
+   given the entire line. The tests require equal results from both. Workers retain no borrowed slices into reused buffers.
    On the graph path [Reader](lib/reader.ml) resolves the previous batch in file order
    while workers decode the current one. Two sets of growable arrays
    alternate roles. Each worker fills an exclusive slot. The coordinator
