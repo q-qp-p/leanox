@@ -214,6 +214,10 @@
 
 (rule
  (alias runtest)
+ (action (run python3 %{dep:numerals.py} %{bin:leanox} %{dep:../lib/primitives.ndjson})))
+
+(rule
+ (alias runtest)
  (action (run python3 %{dep:layout5.py} %{bin:leanox} %{dep:data/Layout5.olean})))
 
 (rule

@@ -1343,11 +1343,21 @@ and nat_op w v =
   | S.Byte_count when vc w v = 1 -> S.Byte_count
   | _ -> S.NotArithmetic
 
+(* The numeral a value comes to, or -1. The constant Nat.zero is the
+   numeral 0. Every operand of native arithmetic is read here, so that no
+   operation can take the two for different numbers, and none is left to
+   count up to the other operand by its definition. *)
+and numeral w v =
+  let x = whnf w v in
+  if is_lit w x then x
+  else if tag w x = vconst && va w x = w.store.known.nat_zero then of_z w Z.zero
+  else -1
+
 and reduce_nat w v = function
   | S.NotArithmetic -> -1
   | S.Successor ->
-      let x = whnf w (arg w v 0) in
-      if is_lit w x then of_z w (Kernel_nat.succ (to_z w x)) else -1
+      let x = numeral w (arg w v 0) in
+      if x >= 0 then of_z w (Kernel_nat.succ (to_z w x)) else -1
   | S.Byte_count ->
       let x = whnf w (arg w v 0) in
       if tag w x <> vbytes then -1 else
@@ -1355,15 +1365,15 @@ and reduce_nat w v = function
   | S.Byte_at ->
       let x = whnf w (arg w v 0) in
       if tag w x <> vbytes then -1 else
-      let y = whnf w (arg w v 1) in
-      if not (is_lit w y) then -1 else
+      let y = numeral w (arg w v 1) in
+      if y < 0 then -1 else
       let bytes = Dynarray.get w.strs (va w x) and i = to_z w y in
       of_z w (if Z.lt i (Z.of_int (String.length bytes)) then Z.of_int (Char.code bytes.[Z.to_int i]) else Z.zero)
   | S.Binary op ->
-      let x = whnf w (arg w v 0) in
-      if not (is_lit w x) then -1 else
-      let y = whnf w (arg w v 1) in
-      if not (is_lit w y) then -1 else
+      let x = numeral w (arg w v 0) in
+      if x < 0 then -1 else
+      let y = numeral w (arg w v 1) in
+      if y < 0 then -1 else
       match op with
       | Primitive.Number f -> of_z w (f (to_z w x) (to_z w y))
       | Predicate f ->
