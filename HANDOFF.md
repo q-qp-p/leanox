@@ -9,12 +9,17 @@ the exact commit. To do on it: the suites, 614 histories, Arena files, 15
 fuzz families, Mathlib export and .olean, race runs of bad files with 2, 4
 and 8 workers. None of these has been completed since ab879a6.
 
-Running since about 12:00 for the commit "Read Nat.zero as the numeral 0":
-/w/next/all.sh, results in /w/next/log-new/NAME.{log,rc}, scripts kept on
-the Mac in ~/.cache/leanox-check/remote. On 71056b7 before it: 513 Arena
-files right; two front-end tests, ir_plugin and ir_eval, failed where they
-run stock Lean on Linux (all.sh runs them on 9d00de8 too, to compare).
-Then: time against 9d00de8 on x86, in a turn agreed with rat.
+ff5fd47 (later commits change only notes) has passed, on Morrobay: 513
+Arena files and init-prelude, Mathlib, 614 histories, the fuzz families,
+PluPlu's numerals.py, and 36,000 runs of six bad files with 2, 4 and 8
+workers, all refused. In the suites only ir_plugin and ir_eval fail; both
+fail alike on 9d00de8, where they run stock Lean on Linux. To mend, not
+urgent. Not yet run on it: installed .olean libraries, small-limits.sh.
+Logs: ~/.cache/leanox-check/ff5fd47 on the Mac.
+
+Next: at 15:20 turn3.sh on Morrobay times ff5fd47 against 9d00de8 on
+Mathlib; results in ~/.cache/leanox-remote/turn there. Submit for 00:17
+only if it is faster. The Arena's 9d00de8 has the endless count below.
 
 False proofs others found, all refused by 9d00de8 and 71056b7: PluPlu's
 false_get_zero, a polymorphic Bool.true (lean4 #16780), an index called a
@@ -51,7 +56,7 @@ were refused all along (test/marker_names.py).
   was not taken as 0, so Nat.zero * (2^64 - 1) = 0 was counted out one by
   one: no end, and memory without limit. No wrong verdict. All operands are
   now read by Nbe.numeral. Found by PluPlu's numerals.py; ours is
-  test/numerals.py. The main kernel of 71056b7 had it; the second had not.
+  test/numerals.py. The main kernels of 9d00de8 and 71056b7 have it.
 
 An early form of the 903-file test left checkers running after a timeout,
 and probably caused the Mac's restart at 02:31.
