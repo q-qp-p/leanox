@@ -103,6 +103,8 @@ def refused(directory, jobs):
     # error for every question (thousands of each for numbers).
     reasons = defaultdict(list)
     for name, why in found.items():
+        if why in {'kernel stack exhausted', 'kernel step budget exhausted'}:
+            sys.exit(f'-j {jobs} {name}: no verdict ({why})')
         prefix = name
         while prefix:
             reasons[prefix].append(why)

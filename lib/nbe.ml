@@ -76,14 +76,10 @@ type worker = {
   sub_ids : Int_table.t;
   level_memo : Memo_cache.t;
   level_eqs : Int_table.t;
-  mutable fv_ty : int array;
-  mutable fv_live : Bytes.t;
-  mutable nfv : int;
-  canon : Int_table.t;
+  mutable depths : Ints.t;     (* number of live locals of each type *)
   (* The free variables in scope, innermost last. *)
   mutable live : int array;
   mutable nlive : int;
-  (* Steps left to a comparison that is only being tried, or unlimited. *)
   bigs : Z.t Dynarray.t;
   big_ids : (Z.t,int) Hashtbl.t;
   strs : string Dynarray.t;
@@ -99,6 +95,7 @@ type worker = {
   wides : Int_table.t;          (* wide supports by store term, two halves, for every session *)
   arena : S.arena;              (* the proofs decoded in this session, see Store.proof *)
   arena_wides : Int_table.t;    (* wide supports of the arena's terms, for this session *)
+  active : (int * int * int, unit) Hashtbl.t;    (* unfinished deep beta calls *)
   mutable stack : Ints.t;       (* argument spines being applied *)
   mutable limit : int;
   mutable mode : int;           (* the safety of the declaration being checked *)
@@ -149,8 +146,7 @@ let create ?(crowded=false) store = {
   lists = Array.make (2 * 256) 0; nlists = 1; list_ids = Int_table.create 8;
   subs = Array.make (2 * 256) 0; nsubs = 1; sub_ids = Int_table.create 8;
   level_memo = Memo_cache.create 13; level_eqs = Int_table.create 6;
-  fv_ty = Array.make 256 0; fv_live = Bytes.make 256 '\000'; nfv = 0;
-  canon = Int_table.create 8; live = Array.make 64 0; nlive = 0;
+  depths = Ints.make 256 0; live = Array.make 64 0; nlive = 0;
   bigs = Dynarray.create (); big_ids = Hashtbl.create 16;
   strs = Dynarray.create (); str_ids = Hashtbl.create 16;
   evals = Memo_cache.create (if crowded then 14 else 16);
@@ -159,7 +155,7 @@ let create ?(crowded=false) store = {
   seen = Memo_cache.Pair.create 13; equal = Int_table.create 11; closed = Int_table.create 12; front = Ints.make (3 * (front_mask + 1)) (-1);
   masks = Int_table.create 10; wides = Int_table.create 8;
   arena = S.arena (); arena_wides = Int_table.create 4;
-  stack = Ints.make 1024 0;
+  active = Hashtbl.create 16; stack = Ints.make 1024 0;
   limit = 0; mode = S.safe; scope = 0; params = [||];
   renovated = store.S.edition = Edition.Lean_4_38;
   eager = false; allowance = 0;
@@ -171,14 +167,16 @@ let reset w =
   w.newest <- -1; w.hidden <- false;
   Ints.set w.regs 18 (Ints.get w.regs 18 + 1);
   Ints.set w.regs 30 0;   (* the placeholder value, made again on demand *)
-  set_nvals w (0); set_nspine w (0); set_nslots w (0); set_nenvs w (1); w.nlvls <- 1; w.nlists <- 1; w.nsubs <- 1; w.nfv <- 0;
+  set_nvals w (0); set_nspine w (0); set_nslots w (0); set_nenvs w (1); w.nlvls <- 1; w.nlists <- 1; w.nsubs <- 1;
+  if w.nlive > 0 then begin Ints.fill w.depths 0; w.nlive <- 0 end;
   List.iter Int_table.clear
-    [w.lvl_ids; w.list_ids; w.sub_ids; w.level_eqs; w.canon; w.equal; w.closed; w.arena_wides];
+    [w.lvl_ids; w.list_ids; w.sub_ids; w.level_eqs; w.equal; w.closed; w.arena_wides];
   S.clear w.store w.arena;
   Memo_cache.clear w.level_memo;
   Memo_cache.clear w.evals; Memo_cache.clear w.infers; Memo_cache.clear w.trims;
   Memo_cache.Pair.clear w.seen;
   Ints.fill w.vtab 0; Ints.fill w.etab 0; Ints.fill w.front (-1);
+  Hashtbl.clear w.active;
   Dynarray.clear w.bigs; Hashtbl.reset w.big_ids;
   Dynarray.clear w.strs; Hashtbl.reset w.str_ids
 
@@ -790,35 +788,32 @@ let agree w a b support range =
 
 let closure w t term env sub = intern w t term env sub (Ints.get w.envs (env_width*env+3) land 1 <> 0)
 
-(* Free variables are reused: going under a binder of the same type
-   again yields the same variable unless that one is still in scope,
-   so everything learnt about the body the first time still applies. *)
+(* A local is its type and its rank among the live locals of that
+   type. Scopes nest, so the live ranks are exactly 0 to depth - 1.
+   Each rank has a distinct value and fits wherever a value id does.
+   Opening a binder again reuses its value and everything learnt about
+   it, even with unrelated binders in scope. *)
 let open_local w ty =
-  let rec pick k =
-    let v = Int_table.find w.canon ty k 0 in
-    if v < 0 then begin
-      let serial = w.nfv in
-      if serial = Array.length w.fv_ty then begin
-        w.fv_ty <- grow w.fv_ty 1 0;
-        let live = Bytes.make (Array.length w.fv_ty) '\000' in
-        Bytes.blit w.fv_live 0 live 0 serial; w.fv_live <- live
-      end;
-      w.nfv <- serial + 1;
-      w.fv_ty.(serial) <- ty;
-      let v = intern w vfvar serial 0 0 true in
-      Int_table.add w.canon ty k 0 v; v
-    end else if Bytes.get w.fv_live (va w v) <> '\000' then pick (k+1) else v in
-  let v = pick 0 in
-  Bytes.set w.fv_live (va w v) '\001';
+  if ty < 0 || ty >= get_nvals w then fail "invalid local type";
+  let size = Ints.length w.depths in
+  if ty >= size then w.depths <- Ints.grow w.depths (ty + 1 - size) 0;
+  let rank = Ints.get w.depths ty in
+  let v = intern w vfvar ty rank 0 true in
   if w.nlive = Array.length w.live then w.live <- grow w.live 1 0;
+  Ints.set w.depths ty (rank + 1);
   w.live.(w.nlive) <- v; w.nlive <- w.nlive + 1;
   v
 
-(* Scopes nest, so the variable is the innermost one. *)
+let close_to w depth =
+  while w.nlive > depth do
+    w.nlive <- w.nlive - 1;
+    let v = w.live.(w.nlive) in
+    Ints.set w.depths (va w v) (vb w v)
+  done
+
 let close_local w v =
-  Bytes.set w.fv_live (va w v) '\000';
-  if w.nlive > 0 && w.live.(w.nlive - 1) = v then w.nlive <- w.nlive - 1
-  else fail "free variable closed out of order"
+  if w.nlive = 0 || w.live.(w.nlive - 1) <> v then fail "free variable closed out of order";
+  close_to w (w.nlive - 1)
 
 (* Try a comparison within a number of steps: 1 yes, 0 no, -1 when the
    steps ran out, which says nothing. An attempt that is cut short
@@ -835,10 +830,7 @@ let attempt w steps f =
       set_budget w (if outer <> unlimited then outer - (mine - get_budget w) else unlimited);
       if r then 1 else 0
   | exception Out_of_budget ->
-      while w.nlive > depth do
-        w.nlive <- w.nlive - 1;
-        Bytes.set w.fv_live (va w w.live.(w.nlive)) '\000'
-      done;
+      close_to w depth;
       set_sp w (sp);
       if outer = unlimited then (set_budget w (unlimited); -1)
       else begin
@@ -878,7 +870,12 @@ let rec alike w room t e ts s f ss depth =
   !room >= 0 && begin
     let h = node w t 0 and g = node w s 0 in
     let k = h land 15 in
-    k = g land 15 && begin
+    let l = g land 15 in
+    if k <> l then
+      if k = S.bound then captured w room depth t e s ss
+      else if l = S.bound then captured w room depth s f t ts
+      else false
+    else begin
       if k = S.bound then begin
         let i = node w t 1 and j = node w s 1 in
         if i < depth || j < depth then i = j
@@ -906,6 +903,19 @@ let rec alike w room t e ts s f ss depth =
         && alike w room (node w t 3) e ts (node w s 3) f ss depth
       else false
     end
+  end
+
+(* After substitution, a captured function may be written out as a
+   constant or a closed binder on the other side. A closed term reads
+   no enclosing binders, so we can compare it starting at depth zero. *)
+and captured w room depth var env term sub =
+  let index = node w var 1 and h = node w term 0 in
+  index >= depth && h lsr S.range_shift = 0 && begin
+    let v = lookup w env (index - depth) and k = h land 15 in
+    if k = S.const then
+      tag w v = vconst && va w v = node w term 1 && vb w v = sub_list w (node w term 2) sub
+    else ((k = S.lam && tag w v = vlam) || (k = S.pi && tag w v = vpi))
+      && alike w room (va w v) (vb w v) (vc w v) term 0 sub 0
   end
 
 let rec eval w t env sub =
@@ -999,8 +1009,27 @@ and apply_from w f first stop =
     let sub = vc w f in
     let body = ref (node w (va w f) 2) and i = ref (first + 1) in
     while !i < stop && node w !body 0 land 15 = S.lam do body := node w !body 2; incr i done;
-    apply_from w (eval_body w !body (vb w f) first !i sub) !i stop
+    let r = if first < block then eval_body w !body (vb w f) first !i sub
+      else deep_body w !body (vb w f) first !i sub in
+    apply_from w r !i stop
   end
+
+(* After the argument stack spans a block, give a beta call the same
+   exact key as eval. Encountering that key while the call is still
+   open means a cycle, even if its stack slots have moved. This can
+   happen in a declaration using an earlier, rejected inductive type.
+   The threshold only starts tracking calls. It never limits a reduction. *)
+and deep_body w t env first stop sub =
+  let env = bind w env t first stop in
+  let key = t,env,sub in
+  if Hashtbl.mem w.active key then begin
+    if get_budget w <> unlimited then raise_notrace Out_of_budget;
+    fail "cyclic beta reduction"
+  end;
+  Hashtbl.add w.active key ();
+  match eval w t env sub with
+  | r -> Hashtbl.remove w.active key; r
+  | exception exn -> Hashtbl.remove w.active key; raise exn
 
 (* A term in [env] extended by the values in stack slots first to
    stop-1, the last one innermost, evaluated without making that
@@ -1433,7 +1462,7 @@ and type_of w v =
     let t = tag w v in
     let r =
       if t = vapp then apply_type w (type_of w (va w v)) v 0
-      else if t = vfvar then w.fv_ty.(va w v)
+      else if t = vfvar then va w v
       else if t = vconst then const_type w (va w v) (vb w v)
       else if t = vlam then intern w vpit (va w v) (vb w v) (vc w v) (is_open w v)
       else if t = vsort then mk_sort w (lsucc w (va w v))
@@ -1586,7 +1615,7 @@ and binding w a b =
       if not same then result := (if defeq w !t !s then 1 else 0)
     end
   done;
-  while w.nlive > depth do close_local w w.live.(w.nlive - 1) done;
+  close_to w depth;
   !result = 1
 
 and defeq_core w a b =
@@ -1637,15 +1666,24 @@ and projected w x y =
 
 (* Before 4.38, congruence by proof irrelevance can conceal a
    recursor step. Only skip that step for copies of the same arguments.
-   Separately allocated lambdas are common in generated proofs. *)
+   A branch written out after substitution can differ in its closure
+   and in the applications around it. This walk only compares syntax,
+   even under binders. It shares the work budget of [alike]. *)
 and copied_args w a b =
-  let rec loop i =
-    if i < 0 then true else
-    let x = arg w a i and y = arg w b i in
-    (x = y || (tag w x = vlam && tag w y = vlam &&
-      alike w (ref 256) (va w x) (vb w x) (vc w x) (va w y) (vb w y) (vc w y) 0))
-    && loop (i-1) in
-  loop (vc w a - 1)
+  let rec copies room x y =
+    x = y || begin
+      let k = tag w x in
+      k = tag w y &&
+      if k = vlam || k = vpi then
+        alike w room (va w x) (vb w x) (vc w x) (va w y) (vb w y) (vc w y) 0
+      else if k = vapp && va w x = va w y && vc w x = vc w y then begin
+        decr room;
+        !room >= 0 && args room x y (vc w x - 1)
+      end else false
+    end
+  and args room x y i =
+    i < 0 || (copies room (arg w x i) (arg w y i) && args room x y (i-1)) in
+  args (ref 256) a b (vc w a - 1)
 
 and same_head w a b =
   tag w a = vapp && tag w b = vapp && vc w a = vc w b && begin
@@ -1911,7 +1949,7 @@ and eta_struct w t s =
             saturate (apply w t x) (mk_app w s x) (pi_apply w p x)
           end in
         let r = saturate t s ty in
-        while w.nlive > depth do close_local w w.live.(w.nlive - 1) done;
+        close_to w depth;
         r
       end
   | _ -> false
@@ -1937,7 +1975,7 @@ and eta_recursor w t s =
             saturate (apply w t x) (mk_app w s x) (pi_apply w p x) (n - 1)
           end in
         let r = saturate t s ty (r.prefix + r.indices + 1 - nargs w s) in
-        while w.nlive > depth do close_local w w.live.(w.nlive - 1) done;
+        close_to w depth;
         r
       end
   | _ -> false
@@ -1970,7 +2008,7 @@ and unit_type w ty =
             fields !cty
         | _ -> false
       end in
-    while w.nlive > depth do close_local w w.live.(w.nlive - 1) done;
+    close_to w depth;
     Int_table.add w.equal ty ty 2 (if r then 1 else 0); r
   end
 
@@ -2118,7 +2156,7 @@ and check_lam w t env want =
     done
   done;
   let r = !ok && check_arg w !t !env !want in
-  while w.nlive > depth do close_local w w.live.(w.nlive - 1) done;
+  close_to w depth;
   r
 
 (* The type on record for an application node, or -1. *)
@@ -2175,10 +2213,7 @@ let start w ~fuel (d : S.decl) =
   if get_nvals w > w.session || w.hidden || (constructor && w.newest >= d.line) then reset w;
   w.abstract <- (if constructor then d.line else -1);
   (match d.kind with S.Induct _ | S.Ctor _ -> () | _ -> w.newest <- max w.newest d.line);
-  while w.nlive > 0 do
-    w.nlive <- w.nlive - 1;
-    Bytes.set w.fv_live (va w w.live.(w.nlive)) '\000'
-  done;
+  close_to w 0;
   set_budget w (unlimited); w.eager <- false;
   (* Lean checks an opaque constant as safe code whatever its mark. *)
   w.mode <- (match d.kind with S.Opaque _ -> S.safe | _ -> d.safety);

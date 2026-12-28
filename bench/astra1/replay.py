@@ -98,9 +98,10 @@ def arena(binary, roots):
             code, log = run([binary, "check", "-j", "8", path], int(row["timeout"]))
             counts[want, code] += 1
             ok = code in {"accept": (0,), "reject": (1,), "either": (0, 1)}[want]
+            # A rejection can hide a later failure to finish checking.
             if not ok or "exhausted" in log or "numeral budget" in log:
                 print(name, want, code, log, flush=True)
-            failed |= not ok
+                failed = True
     require(len(seen) == 514, f"Expected 514 Arena inputs, saw {len(seen)}")
     print(dict(counts))
     return failed

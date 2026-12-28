@@ -1,24 +1,26 @@
 # LeanOx development handoff
 
-**2026-12-27 resume · Query syntax.** Query fix follows c1f78a2.
-Release tests and slean kernel fixtures passed. Logs and binaries in `/tmp/leanox-next.uLJUn4/`,
-exit codes in status. Shell 84219 running @oracle (oracle-q2.log).
-Paired comparisons finished for Init and Lean (progress, ab-*.log).
-Shell 41578 measuring repeated open applications in a disposable
-build only (profile-at.log). Verify PIDs before restarting.
+**2026-12-27 resume · 21:15, towards the Arena at 23:17.** The evaluator
+checkpoint below is verified and committed. The user asked for the next
+Arena entry by 23:17 PST, built on this work. Next: speed on x86 Linux,
+where the Arena runs, then the rehearsal and the pull request.
 
-In `/tmp/leanox-astra.0fAz9v/probe/` only, three evaluator experiments
-on e15f678, sources saved as rec-nbe.ml, depth-nbe.ml and beta-nbe.ml.
-The seed 1 run passed through proofs. Stopped my checker on shapes
-after sampling (rest.log, shape-sample). Six extra refusals at
---fuel 500 were all stock accepts (stock-shapes.log). Saved
-shapes/Case.olean and minimal RecCopy.lean. rec1 matches shapes and
-variables at both widths (remaining.log), all 614 histories
-(hist-rec1.log). Depth ranks remove a quadratic scan (bs-base.log,
-bs-depth.log). beta stops the anonymous Quot loop before stack
-exhaustion (neg-beta.log). New evaluator and recursor tests pass in
-the probe (units.log). Next integrate these, rerun comparisons
-including Mathlib. No release or Arena change.
+## 2026-12-27 · Compare captured syntax, and end a cyclic beta reduction
+
+Seed 1 on slean's shapes found six valid theorems that LeanOx refused at
+--fuel 500 (stock-shapes.log): one side of a large recursion captures the
+step function, the other has it written out. `alike` and `copied_args` now
+compare the substituted syntax without evaluating binder bodies. A local is
+its type and its rank among the live locals of that type, which removes a
+quadratic scan (bs-base.log, bs-depth.log). `deep_body` recognizes a beta
+call that is still open, so the anonymous Quot case ends in a refusal and
+not in an exhausted stack (neg-beta.log).
+
+Release build ke, SHA-256 86b1c24b1091…, all rc=0: dune runtest, @oracle,
+the 614 histories at 1 and 8 workers with first failures, the Arena's 502
+of 502 with no resource error, and all seed 1 families with 2,000 cases, 0
+differ (ke-*.log in `/tmp/leanox-next.uLJUn4/`). Cost against q2 on Init:
+instructions 1.002 at one worker, 1.017 at eight; times too noisy to use.
 
 ## 2026-12-27 · Preserve syntax in kernel query results
 

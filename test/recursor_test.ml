@@ -15,13 +15,20 @@ let () =
     app "Nat.rec" [lam nat; mk (Nat Z.zero); lam (lam (step (mk (Bound 0))));
                    mk (Nat (Z.of_int n))] in
   let succ t = mk (App (mk (Const ("Nat.succ", [])), t)) in
-  let equality name n step =
-    let lhs = iterate n succ and rhs = iterate n step in
+  let equal name lhs rhs =
     let ty = app "Eq" [nat; lhs; rhs] in
     let d = signature ~name ~line:max_int ~params:[] ty in
     { d with kind = Theorem (app "Eq.refl" [nat; lhs]) } in
+  let equality name n step = equal name (iterate n succ) (iterate n step) in
+  (* One step captures its function, the other has it substituted.
+     Firing both recursors before recognizing the copy takes n steps. *)
+  let captured n f =
+    let call t = mk (App (mk (Bound 2), t)) in
+    let op = mk (Pi (nat,nat)) in
+    mk (App (mk (Lam (op,iterate n call)), f)) in
   let tests = [
     equality "copies" 1_000_000 succ;
+    equal "captured" (captured 1_000_000 (mk (Const ("Nat.succ", [])))) (iterate 1_000_000 succ);
     equality "unused" 0 Fun.id;
     equality "different" 1 Fun.id
   ] in
@@ -30,6 +37,7 @@ let () =
   let w = Nbe.create store in
   let check name = Nbe.check w ~fuel:1000 (Hashtbl.find store.ids name) in
   check "copies";
+  check "captured";
   check "unused";
   match check "different" with
   | exception Failure msg when msg = "type mismatch for different" -> ()

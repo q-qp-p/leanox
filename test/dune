@@ -224,6 +224,11 @@
  (deps (glob_files data/*.ndjson)))
 
 (test
+ (name evaluator_test)
+ (modules evaluator_test)
+ (libraries leanox))
+
+(test
  (name delta_test)
  (modules delta_test)
  (deps ../lib/primitives.ndjson)

@@ -39,3 +39,20 @@ def len : List Prop → Nat
   | [] => 0
   | _ :: l => len l + 1
 theorem many_arguments : len (go 60000 (F 60000)) = 60000 := by decide +kernel
+
+/-! Compare a symbolic expression with its kernel weak head. Both sides
+contain the same recursive call on a large numeral, once instantiated
+by the evaluator and once written out by Lean (slean's shapes). -/
+axiom unknownNat : Nat
+
+run_meta do
+  let n := mkRawNatLit (2^64 - 1)
+  let bool := mkConst ``Bool
+  for (name,op,x) in [(`beq_whnf, ``Nat.beq, mkApp (mkConst ``Nat.succ) n),
+                      (`ble_whnf, ``Nat.ble, n)] do
+    let lhs := mkApp2 (mkConst op) x (mkConst ``unknownNat)
+    let .ok rhs := Kernel.whnf (← getEnv) {} lhs | throwError "whnf failed"
+    addDecl (.thmDecl {
+      name, levelParams := []
+      type := mkApp3 (mkConst ``Eq [1]) bool lhs rhs
+      value := mkApp2 (mkConst ``Eq.refl [1]) bool lhs })
