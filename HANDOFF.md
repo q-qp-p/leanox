@@ -10,6 +10,14 @@ Container leanox-arena on Morrobay now keeps an x86 Linux OxCaml switch
 in /w/opam (script /w/x86.sh TREE JOBS, about two minutes a build) and
 the submitted build in /w/next/cand; ask rat for a turn before using it.
 
+The Arena's CI built 9d00de8 and gave the old verdicts on the 505 files it
+ran. First to fix: 20e0751 (the evaluator) made some stress tests dearer,
+by the Arena's count: perf/magma-list-pair-n21 20.6 to 27.7 G,
+magma-list-deep-n36 18.1 to 22.6, short-circuit-and-bad 7.6 to 11.0; perf/
+as a whole 227 to 242. Locally ke has it and q2 does not. Suspects, not
+yet separated: `deep_body` hashing every beta call past a stack block, and
+the wider `copied_args`. The new reader is not the cause.
+
 Open: checking is no faster than in 0.3.3, and is now over 70% of the
 instructions. Review 1's checkpoint 2 (one application, made cheap) is the
 place to go on. Checking while the file is still being read is what gave
@@ -24,8 +32,8 @@ Linux, 502 of 502; seed 7 of every fuzz family, 1,000 cases, 0 differ;
 installed Lean 224,592 and 237,565 and Mathlib 833,255 and 845,099, 0
 errors. The number and JSON readers are compared with what they replace in
 test/reader_test.ml. gitlab.inria.fr answered 404 for Menhir, so
-tools/arena-build.sh and CI let opam use opam.ocaml.org/cache. Not run
-here from start to finish: tools/arena-build.sh after that change.
+tools/arena-build.sh and CI let opam use opam.ocaml.org/cache; the Arena's
+CI has run the former from start to finish.
 
 ## 2026-12-27 · Compare captured syntax, and end a cyclic beta reduction
 
