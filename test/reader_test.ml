@@ -161,3 +161,73 @@ let () =
       Bytes.set data i '?';
       fallback data (Bytes.length data)
     end) line
+
+(* [Record.number] reads eight digits as one word. It must agree with the
+   loop it replaces for every length and value of the byte after, at every
+   distance from the end of the block, leading zeros included, and never
+   look at the stale bytes beyond the block's length. *)
+let () =
+  let result f = match f () with
+    | #(n,i) -> Some (n,i)
+    | exception Record.Fallback -> None in
+  let same data length start =
+    let s = Record.{data; length} in
+    let fast = result (fun () -> Record.number s start)
+    and slow = result (fun () -> Record.digits s start start 0) in
+    if fast <> slow then
+      failwith (Printf.sprintf "number %S from %d, length %d" (Bytes.to_string data) start length) in
+  let texts = ["";"0";"1";"9";"00";"07";"10";"42";"019";"100";"999";"1234";"0000";"90909";"123456";
+    "1234567";"9999999";"12345678";"99999999";"00000000";"01234567";"113031998";"123456789";
+    "1000000000";"012345678901";"1234567890123456";"12345678901234567";"123456789012345678";
+    "99999999999999999999"] in
+  List.iter (fun text ->
+    for c = 0 to 255 do
+      List.iter (fun start ->
+        List.iter (fun after ->
+          let data = Bytes.concat Bytes.empty
+            [Bytes.make start '7'; Bytes.of_string text; Bytes.make 1 (Char.chr c); Bytes.of_string after] in
+          let n = Bytes.length data in
+          for length = start to n do same data length start done)
+          ["";"5";"1234567";"\000\255\1289";"/:/:/:/:"])
+        [0;1;5]
+    done) texts;
+  (* Any eight bytes. *)
+  let random = Random.State.make [|38|] in
+  for _ = 1 to 200_000 do
+    let data = Bytes.init 20 (fun _ ->
+      if Random.State.int random 8 = 0 then Char.chr (Random.State.int random 256)
+      else Char.chr (48 + Random.State.int random 10)) in
+    same data 20 (Random.State.int random 8)
+  done
+
+(* The reader of plain JSON gives what the general parser gives, or leaves
+   the line to it. Every value here goes through both, whole, cut short
+   and with one byte changed. *)
+let () =
+  let scratch = Buffer.create 256 in
+  let compare_at text =
+    let s = Record.{data = Bytes.of_string text; length = String.length text} in
+    let #(fast,i) = Record.fallback s scratch 0 and #(slow,j) = Record.general s scratch 0 in
+    let same = match fast,slow with
+      | Record.Json a,Record.Json b -> a = b
+      | Invalid a,Invalid b -> a = b
+      | _ -> false in
+    if not same || i <> j then failwith ("plain JSON differs on " ^ String.escaped text) in
+  let lines = [
+    {|{"ie":7,"letE":{"body":6,"name":3,"nondep":false,"type":1,"value":2}}|};
+    {|{"ie":12,"proj":{"idx":0,"struct":9,"typeName":44}}|};
+    {|{"thm":{"all":[5],"levelParams":[],"name":5,"type":7,"value":8}}|};
+    {|{"def":{"all":[1,2,34],"hints":{"regular":3},"levelParams":[4,5],"name":1,"safety":"safe","type":7,"value":8}}|};
+    {|{"def":{"hints":"abbrev","isRec":true},"a":[[],[[1]],{"b":"\u00e9"}]}|};
+    {|{"ie":3,"natVal":"123456789012345678901234567890"}|}; {|{"ie":3,"strVal":"a\nb \"q\" /"}|};
+    {|{"ie":3,"strVal":"é∀𝔸"}|}; {|{}|}; {|[]|}; {|""|}; {|0|}; {|-1|}; {|01|}; {|1.5|}; {|1e3|}; {|null|}; {|true|};
+    {|{"a":1,"a":2}|}; {| {"a" : [ 1 , 2 ] } |}; {|{"a":1,}|}; {|[1,]|}; {|{"a"}|}; {|{"n":99999999999999999999}|};
+    {|{"n":4611686018427387904}|}; {|{"n":12345678901234567}|};
+    String.make 40 '[' ^ String.make 40 ']'; String.make 16 '[' ^ String.make 16 ']' ] in
+  List.iter (fun text ->
+    compare_at text; compare_at (text ^ "\n"); compare_at (text ^ "\n{\"x\":1}\n");
+    for i = 0 to String.length text - 1 do
+      compare_at (String.sub text 0 i);
+      List.iter (fun c -> compare_at (String.mapi (fun j d -> if i = j then c else d) text))
+        ['"'; '\\'; ','; ':'; '{'; '}'; '['; ']'; '0'; '9'; ' '; '\n'; '\000'; '\255'; 'e'; '-'; '.']
+    done) lines

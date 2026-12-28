@@ -51,6 +51,27 @@ value leanox_drop(value v)
 #endif
 }
 
+/* Ask for huge pages under a large array. The kernels read these arrays
+   at random, and with pages of 4 KB most such reads also miss the
+   processor's table of translations. Linux distributions leave huge pages
+   to those who ask. Only advice: a refusal changes nothing. */
+static void prefer_huge(void *data, size_t bytes)
+{
+#ifdef MADV_HUGEPAGE
+  uintnat page = sysconf(_SC_PAGESIZE);
+  uintnat first = ((uintnat) data + page - 1) / page * page;
+  uintnat last = ((uintnat) data + bytes) / page * page;
+  if (last > first) madvise((void *) first, last - first, MADV_HUGEPAGE);
+#endif
+}
+
+value leanox_prefer_huge(value v)
+{
+  struct caml_ba_array *b = Caml_ba_array_val(v);
+  prefer_huge(b->data, caml_ba_byte_size(b));
+  return Val_unit;
+}
+
 /* An array of n 32-bit integers in reserved address space: pages are
    zero and take memory only once written. MAP_NORESERVE keeps a
    reservation larger than memory from being refused. External to the
@@ -66,6 +87,7 @@ value leanox_reserve(value n)
   void *p = mmap(NULL, bytes, PROT_READ | PROT_WRITE,
                  MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
   if (p == MAP_FAILED) caml_failwith("cannot reserve address space for terms");
+  prefer_huge(p, bytes);
   return caml_ba_alloc_dims(CAML_BA_INT32 | CAML_BA_C_LAYOUT | CAML_BA_EXTERNAL, 1, p, count);
 }
 

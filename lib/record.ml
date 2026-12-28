@@ -23,8 +23,15 @@ type block = { data : bytes; length : int }
 
 exception Fallback
 
-(* Pass the buffer and start explicitly. Capturing them in a local
-   recursive function would allocate a closure for every integer.
+(* A native word at [i]; the caller keeps [i + 8] within the bytes. *)
+external word : bytes -> int -> int64 = "%caml_bytes_get64u"
+external half : bytes -> int -> int32 = "%caml_bytes_get32u"
+external pattern_word : string -> int -> int64 = "%caml_string_get64u"
+external pattern_half : string -> int -> int32 = "%caml_string_get32u"
+
+(* Digit by digit, from [i] with [acc] read so far. Pass the buffer and
+   start explicitly. Capturing them in a local recursive function would
+   allocate a closure for every integer.
    On this 64-bit runtime even the first excess digit fits. Longer
    numbers go through JSON and the reader's ordinary range check. *)
 let rec digits s start i acc =
@@ -32,18 +39,42 @@ let rec digits s start i acc =
   match Bytes.unsafe_get s.data i with
   | '0'..'9' as c -> digits s start (i+1) (acc * 10 + Char.code c - 48)
   | _ ->
-      if i = start || (i > start+1 && Bytes.get s.data start = '0') then raise_notrace Fallback;
+      if i = start || (i > start+1 && Bytes.unsafe_get s.data start = '0') then raise_notrace Fallback;
       #(acc,i)
 
-let number s start = digits s start start 0
+(* Most numbers have at most eight digits, so one word holds them and
+   the byte after. [d] has the value of each digit in its byte, the first
+   lowest. Adding 0x76 sets the high bit of a byte above 9; a carry only
+   reaches later bytes, so the lowest high bit marks the first byte that
+   is no digit. [n] is that byte's position, by a multiplication that
+   moves byte 7 - n of the constant, which is n, to the top. Shifting the
+   other bytes out leaves leading zeros, and neighbours are combined in
+   pairs, fours and eights. *)
+let number s start =
+  if Sys.big_endian || start + 8 > s.length then digits s start start 0 else
+  let open Int64 in
+  let d = logxor (word s.data start) 0x3030303030303030L in
+  let high = logand (logor (add d 0x7676767676767676L) d) 0x8080808080808080L in
+  let combine d =
+    let d = logand (add (mul d 10L) (shift_right_logical d 8)) 0x00FF00FF00FF00FFL in
+    let d = logand (add (mul d 100L) (shift_right_logical d 16)) 0x0000FFFF0000FFFFL in
+    to_int (logand (add (mul d 10000L) (shift_right_logical d 32)) 0xFFFFFFFFL) in
+  if equal high 0L then digits s start (Stdlib.( + ) start 8) (combine d)
+  else begin
+    let first = shift_right_logical (logand high (neg high)) 7 in
+    let n = to_int (shift_right_logical (mul first 0x0001020304050607L) 56) in
+    let open Stdlib in
+    if n = 0 || (n > 1 && Int64.to_int d land 255 = 0) then raise_notrace Fallback;
+    #(combine (Int64.shift_left d (64 - 8 * n)), start + n)
+  end
 
 (* Fixed grammar literals. Compare both ends in native words, allowing
    overlap so no read crosses either end. The lengths are static. *)
 let[@inline always] after s pos pattern =
   let n = String.length pattern in
   if pos + n > s.length then raise_notrace Fallback;
-  let word i = Bytes.get_int64_ne s.data (pos+i) = String.get_int64_ne pattern i in
-  let half i = Bytes.get_int32_ne s.data (pos+i) = String.get_int32_ne pattern i in
+  let word i = Int64.equal (word s.data (pos+i)) (pattern_word pattern i) in
+  let half i = Int32.equal (half s.data (pos+i)) (pattern_half pattern i) in
   let same =
     if n >= 8 && n <= 16 then word 0 && word (n-8)
     else if n >= 4 && n < 8 then half 0 && half (n-4)
@@ -105,12 +136,50 @@ let json buf line =
   Buffer.clear buf;
   try Json (Yojson.Basic.from_string ~buf line) with Yojson.Json_error s -> Invalid s
 
-let fallback s scratch start =
+(* A plain JSON value: small numbers, strings without escapes, and
+   nothing between the tokens, as the exporter writes every record. It
+   gives the value that the general parser would, at a fraction of the
+   work, and leaves whatever else there is to that parser. [depth] bounds the
+   stack. *)
+let rec plain s i depth : #(Yojson.Basic.t * int) =
+  let at i = if i >= s.length then raise_notrace Fallback else Bytes.unsafe_get s.data i in
+  if depth = 0 then raise_notrace Fallback;
+  match at i with
+  | '0'..'9' -> let #(n,j) = number s i in #(`Int n,j)
+  | '"' -> let #(text,j) = plain_string s (i+1) in #(`String text,j)
+  | 't' -> let j = after s i "true" in #(`Bool true,j)
+  | 'f' -> let j = after s i "false" in #(`Bool false,j)
+  | '[' when at (i+1) = ']' -> #(`List [],i+2)
+  | '[' ->
+      let rec items acc i =
+        let #(v,j) = plain s i (depth-1) in
+        if at j = ',' then items (v :: acc) (j+1) else begin
+          if at j <> ']' then raise_notrace Fallback;
+          #(`List (List.rev (v :: acc)),j+1)
+        end in
+      items [] (i+1)
+  | c ->
+      if c <> '{' then raise_notrace Fallback;
+      let rec fields acc i =
+        let #(key,j) = plain_string s (after s i "\"") in
+        let #(v,j) = plain s (after s j ":") (depth-1) in
+        if at j = ',' then fields ((key,v) :: acc) (j+1) else begin
+          if at j <> '}' then raise_notrace Fallback;
+          #(`Assoc (List.rev ((key,v) :: acc)),j+1)
+        end in
+      fields [] (i+1)
+
+let general s scratch start =
   let len = s.length in
   let rec newline i =
     if i = len || Bytes.get s.data i = '\n' then i else newline (i+1) in
   let stop = newline start in
   #(json scratch (Bytes.sub_string s.data start (stop-start)),stop+1)
+
+let fallback s scratch start =
+  match plain s start 16 with
+  | #(v,stop) when stop >= s.length || Bytes.unsafe_get s.data stop = '\n' -> #(Json v,stop+1)
+  | #(_,_) | exception Fallback -> general s scratch start
 
 let finish s pos suffix record =
   let stop = after s pos suffix in

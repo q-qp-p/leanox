@@ -3,8 +3,12 @@
    twice as much of a worker's state stays in the processor cache. *)
 type t = (int32, Bigarray.int32_elt, Bigarray.c_layout) Bigarray.Array1.t
 
+external prefer_huge : t -> unit = "leanox_prefer_huge" [@@noalloc]
+let huge = 1 lsl 20   (* 4 MB, two huge pages *)
+
 let make n fill : t =
   let a = Bigarray.Array1.create Bigarray.Int32 Bigarray.C_layout n in
+  if n >= huge then prefer_huge a;
   Bigarray.Array1.fill a (Int32.of_int fill); a
 (* [n] zeros in reserved address space: a page takes memory only once
    written, so the array may be far larger than what is used. *)

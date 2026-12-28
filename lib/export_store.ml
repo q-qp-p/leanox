@@ -128,7 +128,8 @@ let json_id key = function
 
 (* Derive term [i]'s header from its children, which are sealed. A
    leaf's header is final when written. *)
-let seal word nodes latest i =
+let seal nodes latest i =
+  let[@inline] word t k = Ints.get nodes (Store.width * t + k) in
   let p = Store.width * i in
   let k = Ints.get nodes p and x = Ints.get nodes (p+1)
   and y = Ints.get nodes (p+2) and z = Ints.get nodes (p+3) in
@@ -173,7 +174,7 @@ let partition horizon n block =
 
 let place nodes latest ~horizon (buf : Record.block) s =
   s.records <- 0; s.exprs <- 0; s.need <- 0;
-  let word = Store.op_at nodes and names = ref 0 in
+  let names = ref 0 in
   let below = horizon.below and recent = horizon.recent and above = horizon.above in
   let expression id =
     if id <> s.first + s.exprs || id >= s.limit then raise Unwritable;
@@ -204,7 +205,7 @@ let place nodes latest ~horizon (buf : Record.block) s =
       end in
     let p = Store.width * id in
     Ints.set nodes p k; Ints.set nodes (p+1) x; Ints.set nodes (p+2) y; Ints.set nodes (p+3) z;
-    if ready then seal word nodes latest id else Dynarray.add_last s.deferred id;
+    if ready then seal nodes latest id else Dynarray.add_last s.deferred id;
     mark ready in
   let pass r = Dynarray.add_last s.passed (s.records, s.exprs, r) in
   let json xs =
@@ -297,7 +298,6 @@ let one_pass ~jobs fill =
   let t0 = Unix.gettimeofday () and t_seal = ref 0. and t_consume = ref 0. in
   let b = Store_pack.builder () in
   let nodes = b.nodes and latest = b.latest in
-  let word = Store.op_at nodes in
   let defined = ref 0 and line = ref 0 in
   let horizon = { below = 0; recent = Bytes.empty; above = 0 } in
   let names = Names.create () in
@@ -367,7 +367,7 @@ let one_pass ~jobs fill =
   let unsealed = ref [: :] in
   let seal_rest () = timed t_seal @@ fun () ->
     Iarray.iter (fun s ->
-      Dynarray.iter (seal word nodes latest) s.deferred;
+      Dynarray.iter (seal nodes latest) s.deferred;
       Dynarray.clear s.deferred) !unsealed;
     unsealed := [: :] in
   (* Right after a batch, before the next: everything before it is

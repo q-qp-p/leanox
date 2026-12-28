@@ -10,6 +10,10 @@ export OPAMROOT="$PWD/_opam-root" OPAMYES=1 OPAMJOBS="$jobs" OPAMNODEPEXTS=1 OPA
 unset OCAMLPATH OCAMLLIB CAML_LD_LIBRARY_PATH OCAMLFIND_DESTDIR OCAMLRUNPARAM 2>/dev/null || true
 # The versions of .github/actions/toolchain.
 opam init --bare --disable-sandboxing --no-setup
+# OxCaml's package takes Menhir from gitlab.inria.fr, which is sometimes
+# down (404 on 2026-12-27). opam's own cache has the same files, and the
+# package's checksums decide.
+opam option --global 'archive-mirrors=["https://opam.ocaml.org/cache"]'
 opam switch create 5.4.0+ox \
   --packages=ocaml-variants.5.4.0+ox,oxcaml-compiler.5.4.0-ox9 \
   --repos=ox=git+https://github.com/oxcaml/opam-repository.git#5ff118a6d20fc726ca45ec51f8b2d72428c096dd,default
