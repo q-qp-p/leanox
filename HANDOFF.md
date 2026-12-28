@@ -9,6 +9,20 @@ the exact commit. To do on it: the suites, 614 histories, Arena files, 15
 fuzz families, Mathlib export and .olean, race runs of bad files with 2, 4
 and 8 workers. None of these has been completed since ab879a6.
 
+Running since 10:49 for 71056b7 (later commits change only tests and
+notes), in the container, one after another: /w/next/run.sh (build, race,
+arena, hist, suites), run2.sh (PluPlu's numerals.py, fuzz, mathlib),
+run3.sh (race2: six bad files, 2,000 runs each with 2, 4 and 8 workers).
+Results: /w/next/log-t71/NAME.{log,rc}. The scripts are kept on the Mac in
+~/.cache/leanox-check/remote. race has rc 124: too slow for its limit,
+8,000 runs refused and no crash; race2 replaces it. Then: time against
+9d00de8 on x86, in a turn agreed with rat.
+
+False proofs others found, all refused by 9d00de8 and 71056b7: PluPlu's
+false_get_zero, a polymorphic Bool.true (lean4 #16780), an index called a
+parameter (#16730, test/block_claims.py), an unsafe Eq under Quot (#16646).
+The last two were tried on exports only, not on .olean files.
+
 All builds and tests run in leanox-arena on Morrobay: 4 processes, nice
 10, a memory limit each, the whole process group killed at a timeout, and
 nothing while ~/.bench-turn exists there. On the Mac only editing.
