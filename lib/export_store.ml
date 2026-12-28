@@ -172,7 +172,7 @@ let partition horizon n block =
     end
   done
 
-let place nodes latest ~horizon (buf : Record.block) s =
+let place nodes latest copies ~horizon (buf : Record.block) s =
   s.records <- 0; s.exprs <- 0; s.need <- 0;
   let names = ref 0 in
   let below = horizon.below and recent = horizon.recent and above = horizon.above in
@@ -190,8 +190,9 @@ let place nodes latest ~horizon (buf : Record.block) s =
     expression id;
     Store.write_term nodes latest id h x 0 0
         (if h land 15 = Store.bound then Store.bound_support x else 0) 0;
+    if h land 15 = Store.bound then Copies.record copies nodes ~name:(-1) id;
     mark true in
-  let composite id k x y z =
+  let composite ?(name = -1) id k x y z =
     expression id;
     (* Validate every child even if another one is still unsealed. *)
     let child c =
@@ -205,7 +206,8 @@ let place nodes latest ~horizon (buf : Record.block) s =
       end in
     let p = Store.width * id in
     Ints.set nodes p k; Ints.set nodes (p+1) x; Ints.set nodes (p+2) y; Ints.set nodes (p+3) z;
-    if ready then seal nodes latest id else Dynarray.add_last s.deferred id;
+    if ready then begin seal nodes latest id; Copies.record copies nodes ~name id end
+    else Dynarray.add_last s.deferred id;
     mark ready in
   let pass r = Dynarray.add_last s.passed (s.records, s.exprs, r) in
   let json xs =
@@ -230,7 +232,7 @@ let place nodes latest ~horizon (buf : Record.block) s =
           let ty = get v "type" and value = get v "value" and body = get v "body" in
           composite id Store.let_ ty value body
       | Some ("proj", v) -> let x = get v "struct" in
-          composite id Store.proj (-1) (get v "idx") x
+          composite ~name:(get v "typeName") id Store.proj (-1) (get v "idx") x
       | _ -> raise Unwritable
     end;
     names := max !names (json_int "in" xs) in
@@ -294,10 +296,12 @@ let timed total f =
   let t = Unix.gettimeofday () in
   Fun.protect ~finally:(fun () -> total := !total +. Unix.gettimeofday () -. t) f
 
-let one_pass ~jobs fill =
+let one_pass ~jobs ~size fill =
   let t0 = Unix.gettimeofday () and t_seal = ref 0. and t_consume = ref 0. in
   let b = Store_pack.builder () in
   let nodes = b.nodes and latest = b.latest in
+  let copies = Copies.create (size / 96) in
+  Fun.protect ~finally:(fun () -> Copies.give_back copies) @@ fun () ->
   let defined = ref 0 and line = ref 0 in
   let horizon = { below = 0; recent = Bytes.empty; above = 0 } in
   let names = Names.create () in
@@ -367,7 +371,7 @@ let one_pass ~jobs fill =
   let unsealed = ref [: :] in
   let seal_rest () = timed t_seal @@ fun () ->
     Iarray.iter (fun s ->
-      Dynarray.iter (seal nodes latest) s.deferred;
+      Dynarray.iter (fun i -> seal nodes latest i; Copies.record copies nodes ~name:(-1) i) s.deferred;
       Dynarray.clear s.deferred) !unsealed;
     unsealed := [: :] in
   (* Right after a batch, before the next: everything before it is
@@ -416,7 +420,7 @@ let one_pass ~jobs fill =
     line := start + s.records in
   let iter emit =
     Record_stream.pipeline ~prepare:(partition horizon) ~joined ~aside:seal_rest ~jobs fill ~state:placed
-      ~decode:(place nodes latest ~horizon) ~consume:(consume emit);
+      ~decode:(place nodes latest copies ~horizon) ~consume:(consume emit);
     seal_rest () in
   let declare ~name ~params ~line ty kind =
     { (Env.signature ~name ~params ~line ty) with kind } in
@@ -458,6 +462,8 @@ let read ~jobs ic = load ~jobs (Record_stream.channel ic)
 (* A file can be read twice, so it goes through [one_pass] unless that
    gives it back; LEANOX_DIRECT=0 forces the graph, to compare. *)
 let file ?(direct=Sys.getenv_opt "LEANOX_DIRECT" <> Some "0") ~jobs path =
-  let read_with f = In_channel.with_open_bin path (fun ic -> f ~jobs (Record_stream.channel ic)) in
+  let read_with f = In_channel.with_open_bin path (fun ic -> f ic (Record_stream.channel ic)) in
+  let load _ = load ~jobs in
+  let one_pass ic = one_pass ~jobs ~size:(Int64.to_int (In_channel.length ic)) in
   if direct then (try read_with one_pass with Unwritable -> read_with load)
   else read_with load

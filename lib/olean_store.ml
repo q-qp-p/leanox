@@ -68,7 +68,8 @@ let assemble ~jobs (base : S.t) segments =
       let #(a,b,c) = S.map_operands ~term:((+) tb) ~level:lvl ~levels:lst
           ~nat:((+) nat_base.(m)) ~str:((+) str_base.(m)) (h land 15) a b c in
       Ints.set nodes q h; Ints.set nodes (q+1) a; Ints.set nodes (q+2) b;
-      Ints.set nodes (q+3) c; Ints.set nodes (q+4) src.S.%(p+4)
+      Ints.set nodes (q+3) c; Ints.set nodes (q+4) src.S.%(p+4);
+      Ints.set nodes (q+5) (tb + i)
     done;
     for i = 1 to s.levels.len / 3 - 1 do
       let p = 3 * i and q = 3 * (lb + i) in

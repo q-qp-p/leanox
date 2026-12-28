@@ -2,7 +2,8 @@
    domain reads them without synchronization and the collector never
    traces them. A term, level, level list or constant is an index.
 
-   A term takes five words: a head, three operands and a support mask.
+   A term takes six words: a head, three operands, a support mask and
+   its first copy (see Copies), itself when no other is known.
    The head packs the kind in bits 0-3, a flag in bit 4 that is set when
    the term mentions a universe level, a flag in bit 5 that is set when
    the term has several parents or is where an evaluation starts (so its
@@ -139,7 +140,7 @@ let literal_constants (edition : Edition.t) k =
     | Lean_4_38 -> ["String"])
   else if k = bytes then ["ByteArray";"UInt8.ofNat"]
   else []
-let width = 5
+let width = 6
 
 (* Which operands are references is a property of the term layout.
    Placing module segments, writing proof blocks and relocating them
@@ -194,11 +195,12 @@ let push3 b x y z =
   room b 3;
   let data = b.data and p = b.len in
   data.%(p) <- x; data.%(p+1) <- y; data.%(p+2) <- z; b.len <- p + 3
-let push5 b x y z u v =
-  room b 5;
+(* A term of a segment or a block. Its first copy is found in the store. *)
+let push_term b x y z u v =
+  room b width;
   let data = b.data and p = b.len in
   data.%(p) <- x; data.%(p+1) <- y; data.%(p+2) <- z; data.%(p+3) <- u; data.%(p+4) <- v;
-  b.len <- p + 5
+  data.%(p+5) <- 0; b.len <- p + width
 
 (* Term ids for workers: a chunk at a time, from those given back or
    else from one counter. Only the 32-bit id space itself is a limit. *)
@@ -284,6 +286,7 @@ let[@inline] write_term nodes latest id h x y z mask line =
   nodes.%(p+2) <- y;
   nodes.%(p+3) <- z;
   nodes.%(p+4) <- mask;
+  nodes.%(p+5) <- id;
   latest.%(id) <- line
 
 let[@inline] set_term s id h x y z mask line =

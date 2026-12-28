@@ -62,7 +62,7 @@ let encode (s : S.t) (a : S.arena) root out =
     let h = w 0 in
     let #(a,b,c) = S.map_operands ~term ~level:Fun.id ~levels:Fun.id ~nat:Fun.id ~str:Fun.id
         (h land 15) (w 1) (w 2) (w 3) in
-    S.push5 out h a b c (w 4)
+    S.push_term out h a b c (w 4)
   done
 
 (* A domain owns a whole module at a time. It writes a contiguous

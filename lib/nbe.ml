@@ -19,12 +19,12 @@ let fail fmt = Printf.ksprintf failwith fmt
 let vsort = 0 and vnat = 1 and vbig = 2 and vstr = 3 and vlam = 4 and vpi = 5
 and vpit = 6 and vconst = 7 and vfvar = 8 and vproj = 9 and vapp = 10 and vdummy = 11
 and vbytes = 12
+(* A term with what it reads, keeping its value or its type. Never an
+   operand of another value. *)
+and vvalue = 13 and vtype = 14
 
 (* A natural number below this bound is stored in the value itself. *)
 let small_limit = 1 lsl 30
-
-(* Words in an environment record. *)
-let env_width = 6
 
 (* A value is eight words, half a cache line: its tag and three
    operands, then what it reduces to without unfolding, its weak head
@@ -32,11 +32,14 @@ let env_width = 6
    it is known. Reading a value's reduct or type touches the line that
    holds the value. *)
 let val_width = 8
-let body_steps = 64
 (* The arguments an application keeps together, a power of two; see
    [run_start]. *)
 let block = 256
 let core_memo = 4 and whnf_memo = 5 and type_memo = 6 and unfold_memo = 7
+(* A lambda's type does not unfold. It keeps there the type of the body
+   under the whole run of lambdas, when that mentions no free variable:
+   it is then the same for all arguments. *)
+let body_type = unfold_memo
 
 let ( .%() ) = Ints.get and ( .%()<- ) = Ints.set
 
@@ -58,13 +61,7 @@ type worker = {
      spine pool (see run_start), and how many there are. Its head is
      never an application. *)
   mutable vtab : Ints.t;        (* value id + 1 by hash, 0 when free *)
-  mutable spine : Ints.t;       (* the arguments of every application *)
-  (* Environments, described where they are made, and the pool that
-     holds their values. *)
-  mutable envs : Ints.t;
-  mutable slots : Ints.t;
-  trims : Memo_cache.t;
-  mutable etab : Ints.t;
+  mutable spine : Ints.t;       (* what every application and closure holds *)
   mutable lvls : int array;     (* three words: kind, two operands *)
   mutable nlvls : int;
   lvl_ids : Int_table.t;
@@ -84,18 +81,20 @@ type worker = {
   big_ids : (Z.t,int) Hashtbl.t;
   strs : string Dynarray.t;
   str_ids : (string,int) Hashtbl.t;
-  evals : Memo_cache.t;
-  infers : Memo_cache.t;
+  evaluated : Frame_cache.t;    (* open term, substitution and what it reads → value *)
+  typed : Frame_cache.t;        (* the same → type, under [ikey] *)
+  infers : Memo_cache.t;        (* closed term → type, under [ikey] *)
   equal : Int_table.t;
   front : Ints.t;               (* three words: closed term, substitution, value *)
   closed : Int_table.t;         (* the value of a closed term, by term and substitution *)
-  seen : Memo_cache.Pair.t;     (* open term → last environment and inferred type *)
   session : int;                (* values held before a new session starts *)
   masks : Int_table.t;          (* by constant and argument count, for every session *)
   wides : Int_table.t;          (* wide supports by store term, two halves, for every session *)
   arena : S.arena;              (* the proofs decoded in this session, see Store.proof *)
   arena_wides : Int_table.t;    (* wide supports of the arena's terms, for this session *)
-  active : (int * int * int, unit) Hashtbl.t;    (* unfinished deep beta calls *)
+  fars : (int,Far_reads.t) Hashtbl.t;          (* by store term, see wide_support *)
+  arena_fars : (int,Far_reads.t) Hashtbl.t;    (* the same for this session's arena *)
+  active : (int, unit) Hashtbl.t;    (* unfinished deep beta calls, by closure *)
   mutable stack : Ints.t;       (* argument spines being applied *)
   mutable limit : int;
   mutable mode : int;           (* the safety of the declaration being checked *)
@@ -124,24 +123,15 @@ let[@inline] get_nvals w = Ints.get w.regs 3
 let[@inline] set_nvals w v = Ints.set w.regs 3 v
 let[@inline] get_nspine w = Ints.get w.regs 4
 let[@inline] set_nspine w v = Ints.set w.regs 4 v
-let[@inline] get_nslots w = Ints.get w.regs 5
-let[@inline] set_nslots w v = Ints.set w.regs 5 v
-(* Application steps eval_at may still take in the current body before
-   it hands the rest to the evaluation memo (eval_body). *)
-let[@inline] get_steps w = Ints.get w.regs 19
-let[@inline] set_steps w v = Ints.set w.regs 19 v
-let[@inline] get_nenvs w = Ints.get w.regs 6
-let[@inline] set_nenvs w v = Ints.set w.regs 6 v
 
 (* A worker that shares the processor's cache with others keeps less:
    on eight domains the smaller tables cost a few percent more
    operations and save more than that in time. *)
 let create ?(crowded=false) store = {
-  regs = (let r = Ints.make 32 0 in Ints.set r 6 1; Ints.set r 2 unlimited; r);
+  regs = (let r = Ints.make 32 0 in Ints.set r 2 unlimited; r);
   store; nodes = store.S.nodes;
   vals = Ints.make (val_width * 4096) 0;
   vtab = Ints.make 8192 0; spine = Ints.make 8192 0;
-  envs = Ints.make (env_width * 1024) 0; slots = Ints.make 4096 0; trims = Memo_cache.create 13; etab = Ints.make 2048 0;
   lvls = Array.make (3 * 256) 0; nlvls = 1; lvl_ids = Int_table.create 8;
   lists = Array.make (2 * 256) 0; nlists = 1; list_ids = Int_table.create 8;
   subs = Array.make (2 * 256) 0; nsubs = 1; sub_ids = Int_table.create 8;
@@ -149,12 +139,14 @@ let create ?(crowded=false) store = {
   depths = Ints.make 256 0; live = Array.make 64 0; nlive = 0;
   bigs = Dynarray.create (); big_ids = Hashtbl.create 16;
   strs = Dynarray.create (); str_ids = Hashtbl.create 16;
-  evals = Memo_cache.create (if crowded then 14 else 16);
+  evaluated = Frame_cache.create (if crowded then 14 else 15);
+  typed = Frame_cache.create (if crowded then 13 else 14);
   infers = Memo_cache.create (if crowded then 13 else 15);
-  session = (if crowded then 1 lsl 16 else 1 lsl 17);
-  seen = Memo_cache.Pair.create 13; equal = Int_table.create 11; closed = Int_table.create 12; front = Ints.make (3 * (front_mask + 1)) (-1);
+  session = 1 lsl 18;
+  equal = Int_table.create 11; closed = Int_table.create 12; front = Ints.make (3 * (front_mask + 1)) (-1);
   masks = Int_table.create 10; wides = Int_table.create 8;
   arena = S.arena (); arena_wides = Int_table.create 4;
+  fars = Hashtbl.create 16; arena_fars = Hashtbl.create 16;
   active = Hashtbl.create 16; stack = Ints.make 1024 0;
   limit = 0; mode = S.safe; scope = 0; params = [||];
   renovated = store.S.edition = Edition.Lean_4_38;
@@ -167,16 +159,15 @@ let reset w =
   w.newest <- -1; w.hidden <- false;
   Ints.set w.regs 18 (Ints.get w.regs 18 + 1);
   Ints.set w.regs 30 0;   (* the placeholder value, made again on demand *)
-  set_nvals w (0); set_nspine w (0); set_nslots w (0); set_nenvs w (1); w.nlvls <- 1; w.nlists <- 1; w.nsubs <- 1;
+  set_nvals w (0); set_nspine w (0); w.nlvls <- 1; w.nlists <- 1; w.nsubs <- 1;
   if w.nlive > 0 then begin Ints.fill w.depths 0; w.nlive <- 0 end;
   List.iter Int_table.clear
     [w.lvl_ids; w.list_ids; w.sub_ids; w.level_eqs; w.equal; w.closed; w.arena_wides];
   S.clear w.store w.arena;
   Memo_cache.clear w.level_memo;
-  Memo_cache.clear w.evals; Memo_cache.clear w.infers; Memo_cache.clear w.trims;
-  Memo_cache.Pair.clear w.seen;
-  Ints.fill w.vtab 0; Ints.fill w.etab 0; Ints.fill w.front (-1);
-  Hashtbl.clear w.active;
+  Memo_cache.clear w.infers; Frame_cache.clear w.evaluated; Frame_cache.clear w.typed;
+  Ints.fill w.vtab 0; Ints.fill w.front (-1);
+  Hashtbl.clear w.active; Hashtbl.reset w.arena_fars;
   Dynarray.clear w.bigs; Hashtbl.reset w.big_ids;
   Dynarray.clear w.strs; Hashtbl.reset w.str_ids
 
@@ -185,7 +176,7 @@ let reset w =
 let evals = 0 and eval_misses = 1 and values = 2 and frames = 3 and infers = 4
 and infer_misses = 5 and comparisons = 6 and comparison_misses = 7 and unfoldings = 8
 and reductions = 9 and sessions = 10
-let count_names = [|"evaluations";"evaluation misses";"values";"environments";"inferences";
+let count_names = [|"evaluations";"evaluation misses";"values";"large frames";"inferences";
   "inference misses";"comparisons";"comparison misses";"unfoldings";"reductions";"sessions"|]
 (* Counting is for LEANOX_STATS; otherwise it is one test of a constant. *)
 let tracing = Sys.getenv_opt "LEANOX_TRACE" <> None
@@ -325,10 +316,25 @@ let[@inline] vb w v = Ints.get w.vals (val_width*v+2)
 let[@inline] vc w v = Ints.get w.vals (val_width*v+3)
 
 let[@inline] mix a b c =
-  let h = (a * 0x9E3779B97F4A7C1) lxor (b * 0xC2B2AE3D27D4EB5) lxor (c * 0x165667B19E3779F) in
-  h lxor (h lsr 29)
+  let h = (a * 0x9E3779B97F4A7C1) lxor (b * 0xC2B2AE3D27D4EB5) lxor c in
+  let h = (h lxor (h lsr 32)) * 0x165667B19E3779F in
+  h lxor (h lsr 32)
 
-let[@inline] roll h x = (h lxor x) * 0x9E3779B97F4A7C1
+(* The compiler's builtins, with a C function behind each. *)
+external ctz : (int64 [@unboxed]) -> (int [@untagged])
+  = "leanox_ctz_boxed" "caml_int64_ctz_unboxed_to_untagged" [@@noalloc] [@@builtin]
+external popcount : (int [@untagged]) -> (int [@untagged])
+  = "leanox_popcount_boxed" "caml_int_popcnt_untagged_to_untagged" [@@noalloc] [@@builtin]
+
+(* Runs of values are hashed in 64-bit registers. The multiplier is
+   small enough to be part of an instruction; [mix] or [slot] spreads
+   the result over all bits at the end. *)
+let[@inline] roll64 h x = Int64.mul (Int64.logxor h x) 0x5BD1E995L
+let[@inline] roll h x = Int64.to_int (roll64 (Int64.of_int h) (Int64.of_int x))
+let[@inline] hash_run xs at n h =
+  let h = ref (Int64.of_int h) in
+  for i = at to at + n - 1 do h := roll64 !h (Ints.get64 xs i) done;
+  Int64.to_int !h
 
 (* An application of [n] arguments holds those from [run_start n] on.
    Up to [block] arguments that is all of them. A longer one holds its
@@ -340,16 +346,86 @@ let[@inline] roll h x = (h lxor x) * 0x9E3779B97F4A7C1
 let[@inline] run_start n = (n - 1) land (- block)
 let link w v = Ints.get w.spine (vb w v + run_start (vc w v) - 1)
 
+let[@inline] node w t k = Ints.get w.nodes (S.width*t+k)
+
+
+(* What a term reads of its frame, exactly: a mask of the variables below
+   [near], in which the bit [far] says that there are others. *)
+let near = 60
+let far = 1 lsl near
+
+(* Past 30 variables the store's support says only that there are more.
+   What the term reads is then found once and kept: the mask in two
+   halves, and the variables from [near] on in a [Far_reads.t]. *)
+let rec wide_support w t =
+  let m = node w t 4 in
+  if m land S.beyond = 0 then m else begin
+    (* An arena term's id is another term's in the next session. *)
+    let stored = t < w.store.terms in
+    let wides = if stored then w.wides else w.arena_wides in
+    let lo = Int_table.find wides t 0 0 in
+    if lo >= 0 then lo lor (Int_table.find wides t 1 0 lsl 30) else begin
+      let k = node w t 0 land 15 in
+      let mask = ref 0 and others = ref Far_reads.none in
+      let reads u =
+        mask := !mask lor (wide_support w u land (far - 1));
+        others := Far_reads.union !others (far_reads w u) in
+      let reads_under u =
+        let m = wide_support w u land (far - 1) in
+        let #(entered,rest) = Far_reads.under ~near (far_reads w u) in
+        mask := !mask lor (m lsr 1) lor (if entered then 1 lsl (near - 1) else 0);
+        others := Far_reads.union !others rest in
+      if k = S.bound then begin
+        let i = node w t 1 in
+        if i < near then mask := 1 lsl i else others := Far_reads.one i
+      end
+      else if k = S.app then (reads (node w t 1); reads (node w t 2))
+      else if k = S.lam || k = S.pi then (reads (node w t 1); reads_under (node w t 2))
+      else if k = S.let_ then (reads (node w t 1); reads (node w t 2); reads_under (node w t 3))
+      else if k = S.proj then reads (node w t 3);
+      let r = if Far_reads.is_none !others then !mask else begin
+        Hashtbl.replace (if stored then w.fars else w.arena_fars) t !others;
+        !mask lor far
+      end in
+      Int_table.add wides t 0 0 (r land ((1 lsl 30) - 1));
+      Int_table.add wides t 1 0 (r lsr 30);
+      r
+    end
+  end
+
+(* The variables from [near] on. Asked after [wide_support]. *)
+and far_reads w t =
+  if node w t 4 land S.beyond = 0 then Far_reads.none else
+  match Hashtbl.find_opt (if t < w.store.terms then w.fars else w.arena_fars) t with
+  | Some r -> r
+  | None -> Far_reads.none
+
+let[@inline] support w t =
+  let m = node w t 4 in
+  if m land S.beyond = 0 then m else wide_support w t
+
+(* How many values a term reads, by its support. *)
+let[@inline] reads w t m =
+  if m land far = 0 then popcount m
+  else popcount (m land (far - 1)) + Far_reads.length (far_reads w t)
+
+(* A closure holds its term, its substitution and, in the spine pool,
+   the values its term reads, innermost first. *)
+let[@inline] is_closure t = t = vlam || t = vpi || t = vpit || t = vvalue || t = vtype
+
 let hash_value w id =
   let p = val_width * id in
   let t = Ints.get w.vals p land 15 and a = Ints.get w.vals (p+1) in
-  if t <> vapp then mix (t lor (a lsl 4)) (Ints.get w.vals (p+2)) (Ints.get w.vals (p+3))
+  if is_closure t then begin
+    let h = hash_run w.spine (Ints.get w.vals (p+2)) (reads w a (support w a)) 0 in
+    mix (t lor (a lsl 4)) (Ints.get w.vals (p+3)) h
+  end
+  else if t <> vapp then mix (t lor (a lsl 4)) (Ints.get w.vals (p+2)) (Ints.get w.vals (p+3))
   else begin
     let at = Ints.get w.vals (p+2) and n = Ints.get w.vals (p+3) in
     let from = run_start n in
-    let h = ref (if from = 0 then 0 else link w id) in
-    for i = at + from to at + n - 1 do h := roll !h (Ints.get w.spine i) done;
-    mix (t lor (a lsl 4)) n !h
+    let h = hash_run w.spine (at + from) (n - from) (if from = 0 then 0 else link w id) in
+    mix (t lor (a lsl 4)) n h
   end
 
 let add_value w slot t a b c opened =
@@ -433,12 +509,10 @@ let intern_run w f before from lo m first stop =
   let k = stop - first in
   let n = from + m + k in
   let spine = w.spine and stack = w.stack in
-  let h = ref before in
-  for i = lo to lo + m - 1 do h := roll !h (Ints.get spine i) done;
-  for i = first to stop - 1 do h := roll !h (Ints.get stack i) done;
+  let h = hash_run stack first k (hash_run spine lo m before) in
   let tab = w.vtab and vals = w.vals in
   let mask = Ints.length tab - 1 in
-  let i = ref (mix (vapp lor (f lsl 4)) n !h land mask) and found = ref (-1) in
+  let i = ref (mix (vapp lor (f lsl 4)) n h land mask) and found = ref (-1) in
   while
     let id = Ints.get tab !i - 1 in
     if id < 0 then false
@@ -521,127 +595,83 @@ let mk_app w f x =
   let r = mk_apps w f base (base+1) in
   set_sp w (base); r
 
-(* Environment 0 is empty. Every environment holds all of its values
-   side by side in the slot pool, outermost first, so variable i is one
-   read. It is made in one of two ways, each hash-consed: one value
-   pushed on another environment (by the value and that environment),
-   or a frame built whole by trimming (by its values). A push whose
-   environment's values end at the top of the pool writes only the new
-   value there, so a chain of pushes, the usual way an environment
-   grows, copies nothing; a push on an environment that has been pushed
-   on before copies its values first. Record words: the environment
-   pushed on, the value pushed, the number of variables, marks (bit 0 a
-   free variable inside, bit 1 a frame), the hash of a frame's values,
-   and where the values start. *)
-let[@inline] roll30 h x = roll h x land 0x3FFFFFFF
+(* The frame of a term is a run of the worker's stack that ends at [top]:
+   variable [i] is one read, at [top - 1 - i]. It holds a value for every
+   variable the term reads. Nothing reads the slots of the others, so
+   they may hold anything. The arguments of a call are the frame of what is
+   called, a binder is opened by writing one slot, and everything
+   remembered about an open term is kept by the values it reads. *)
+let[@inline] var w top i = Ints.get w.stack (top - 1 - i)
 
-let env_hash w id =
-  let q = env_width * id in
-  if Ints.get w.envs (q+3) land 2 <> 0 then mix (Ints.get w.envs (q+4)) (Ints.get w.envs (q+2)) 2
-  else mix (Ints.get w.envs (q+1)) (Ints.get w.envs q) 1
+(* What the term reads with support [m], hashed where it is. *)
+let hash_far w t top h =
+  Far_reads.fold (fun h i -> roll h (var w top i)) h (far_reads w t)
 
-let add_env w slot tail head len marks hash start =
-  let id = (get_nenvs w) in
-  if env_width * id + env_width > Ints.length w.envs then w.envs <- Ints.grow w.envs env_width 0;
-  let envs = w.envs in
-  let p = env_width * id in
-  Ints.set envs p tail; Ints.set envs (p+1) head; Ints.set envs (p+2) len;
-  Ints.set envs (p+3) marks; Ints.set envs (p+4) hash; Ints.set envs (p+5) start;
-  set_nenvs w (id + 1); count w frames;
-  Ints.set w.etab slot (id + 1);
-  if 2 * (get_nenvs w) > Ints.length w.etab - 1 then begin
-    let size = 2 * Ints.length w.etab in
-    let tab = Ints.make size 0 and mask = size - 1 in
-    for id = 1 to (get_nenvs w) - 1 do
-      let i = ref (env_hash w id land mask) in
-      while Ints.get tab !i <> 0 do i := (!i + 1) land mask done;
-      Ints.set tab !i (id + 1)
-    done;
-    w.etab <- tab
-  end;
-  id
+(* The variables of a support mask below [far], as a set to take from. *)
+let[@inline] low_set m = Int64.of_int (m land (far - 1))
+let[@inline] rest_of set = Int64.logand set (Int64.pred set)
+let[@inline] none set = Int64.equal set 0L
 
-let[@inline] env_len w env = Ints.get w.envs (env_width*env+2)
+let[@inline] hash_frame w t m top h =
+  let stack = w.stack and h = ref (Int64.of_int h) and set = ref (low_set m) in
+  while not (none !set) do
+    h := roll64 !h (Ints.get64 stack (top - 1 - ctz !set));
+    set := rest_of !set
+  done;
+  let h = Int64.to_int !h in
+  if m land far = 0 then h else hash_far w t top h
 
-let[@inline] lookup w env i =
-  let envs = w.envs in
-  let q = env_width * env in
-  let len = Ints.get envs (q+2) in
-  if i < len then Ints.get w.slots (Ints.get envs (q+5) + len - 1 - i)
-  else fail "loose bound variable"
+(* Compared with a run of [xs], and copied to one. *)
+let holds_far w t top xs at =
+  Far_reads.for_all_from at (fun at i -> Ints.get xs at = var w top i) (far_reads w t)
 
-(* The frame of the n values at the end of the slot pool, outermost
-   first. If there is one already, the values are dropped. *)
-let frame_at w n =
-  if n = 0 then 0 else begin
-    let start = (get_nslots w) - n in
-    let slots = w.slots in
-    let h = ref 0 in
-    for j = start to start + n - 1 do h := roll30 !h (Ints.get slots j) done;
-    let h = !h in
-    let tab = w.etab and envs = w.envs in
-    let mask = Ints.length tab - 1 in
-    let i = ref (mix h n 2 land mask) and found = ref (-1) in
-    while
-      let id = Ints.get tab !i - 1 in
-      if id < 0 then false
-      else begin
-        let q = env_width * id in
-        if Ints.get envs (q+3) land 2 <> 0 && Ints.get envs (q+4) = h && Ints.get envs (q+2) = n
-           && begin
-             let at = Ints.get envs (q+5) and same = ref true and j = ref 0 in
-             while !same && !j < n do
-               if Ints.get slots (at + !j) <> Ints.get slots (start + !j) then same := false;
-               incr j
-             done;
-             !same
-           end
-        then (found := id; false)
-        else (i := (!i + 1) land mask; true)
-      end
-    do () done;
-    if !found >= 0 then begin set_nslots w (start); !found end
-    else begin
-      let opened = ref false in
-      for j = start to start + n - 1 do if is_open w (Ints.get slots j) then opened := true done;
-      add_env w !i 0 0 n (2 lor (if !opened then 1 else 0)) h start
-    end
-  end
+let[@inline] holds w t m top xs at =
+  let stack = w.stack and set = ref (low_set m) and at = ref at in
+  while not (none !set) && Ints.get xs !at = Ints.get stack (top - 1 - ctz !set) do
+    set := rest_of !set; incr at
+  done;
+  none !set && (m land far = 0 || holds_far w t top xs !at)
 
-let[@inline] slot_room w n =
-  if (get_nslots w) + n > Ints.length w.slots then w.slots <- Ints.grow w.slots n 0
+let[@inline] save w t m top xs at =
+  let stack = w.stack and set = ref (low_set m) and at = ref at in
+  while not (none !set) do
+    Ints.set xs !at (Ints.get stack (top - 1 - ctz !set));
+    set := rest_of !set; incr at
+  done;
+  if m land far <> 0 then
+    Far_reads.iter_from !at (fun at i -> Ints.set xs at (var w top i)) (far_reads w t)
 
-(* One more variable. *)
-let[@inline] push w env v =
-  let tab = w.etab and envs = w.envs in
+(* The closure of a term in the frame at [top]. Terms that differ only
+   in the numbers of their loose variables have one first copy, which
+   reads the same values in the same order and stands for them all. *)
+let[@inline] copy_of w t = node w t 5
+
+let closure w kind t top sub =
+  let m = support w t in
+  let c = copy_of w t in
+  let tab = w.vtab and vals = w.vals and spine = w.spine in
   let mask = Ints.length tab - 1 in
-  let i = ref (mix v env 1 land mask) and found = ref (-1) in
+  let i = ref (mix (kind lor (c lsl 4)) sub (hash_frame w t m top 0) land mask) and found = ref (-1) in
   while
     let id = Ints.get tab !i - 1 in
     if id < 0 then false
     else begin
-      let q = env_width * id in
-      if Ints.get envs (q+1) = v && Ints.get envs q = env && Ints.get envs (q+3) land 2 = 0
+      let p = val_width * id in
+      if Ints.get vals p land 15 = kind && Ints.get vals (p+1) = c && Ints.get vals (p+3) = sub
+         && holds w t m top spine (Ints.get vals (p+2))
       then (found := id; false)
       else (i := (!i + 1) land mask; true)
     end
   do () done;
   if !found >= 0 then !found else begin
-    let q = env_width * env in
-    let len = Ints.get envs (q+2) and start = Ints.get envs (q+5) in
-    let opened = Ints.get envs (q+3) land 1 <> 0 || is_open w v in
-    let top = get_nslots w in
-    if start + len = top then begin
-      slot_room w 1;
-      Ints.set w.slots top v; set_nslots w (top + 1);
-      add_env w !i env v (len + 1) (if opened then 1 else 0) 0 start
-    end else begin
-      slot_room w (len + 1);
-      let slots = w.slots in
-      Ints.blit slots start slots top len;
-      Ints.set slots (top + len) v; set_nslots w (top + len + 1);
-      add_env w !i env v (len + 1) (if opened then 1 else 0) 0 top
-    end
+    let n = reads w t m and start = get_nspine w in
+    if start + n > 0x7FFFFFFF then fail "too many values in one declaration";
+    if start + n > Ints.length w.spine then w.spine <- Ints.grow w.spine n 0;
+    save w t m top w.spine start;
+    set_nspine w (start + n);
+    let opened = ref false in
+    for j = start to start + n - 1 do if is_open w (Ints.get w.spine j) then opened := true done;
+    add_value w !i kind c start sub !opened
   end
 
 (* The key inference results are kept under: the universe scope, for a
@@ -657,136 +687,47 @@ let dummy w =
     Ints.set w.regs 30 (d + 1); d
   end
 
-(* The environment binder body [body] is evaluated in, with the values
-   in stack slots first to stop-1 bound to its innermost variables, the
-   last one innermost, over [env]. Only what the body reads is bound: a
-   variable it never reads gets the placeholder, so environments that
-   differ only there are one, and a body that reads nothing of [env]
-   starts from the empty environment with only the variables it can
-   read (none at all for a closed body). *)
-let bind w env body first stop =
-  let range = Ints.get w.nodes (5*body) lsr S.range_shift
-  and support = Ints.get w.nodes (5*body+4) in
-  let n = stop - first in
-  let e = ref (if range <= n then 0 else env) in
-  for i = (if range <= n then stop - range else first) to stop - 1 do
-    let ix = stop - 1 - i in
-    e := push w !e (if ix < 30 && support land (1 lsl ix) = 0 then dummy w else Ints.get w.stack i)
-  done;
-  !e
-
-(* The same for one value. *)
-let bind1 w env body x =
-  let range = Ints.get w.nodes (5*body) lsr S.range_shift in
-  if range = 0 then 0
-  else push w (if range = 1 then 0 else env)
-      (if Ints.get w.nodes (5*body+4) land 1 = 0 then dummy w else x)
-
-(* The environment a term actually reads: one frame as long as its
-   loose range, with a placeholder in every slot the support mask leaves
-   out. Closures over the same term that agree on what it reads are then
-   one value, and a variable lookup in them is one read. *)
-(* The support of a term whose loose variables reach past 30, exact for
-   the first 60, with wide_beyond set when it reads any further one.
-   Kept by term for every session, in two halves. *)
-let wide_beyond = 1 lsl 60
-
-let rec wide_support w t =
-  let m = Ints.get w.nodes (5*t+4) in
-  if m land S.beyond = 0 then m else begin
-    (* An arena term's id is another term's in the next session. *)
-    let wides = if t < w.store.terms then w.wides else w.arena_wides in
-    let lo = Int_table.find wides t 0 0 in
-    if lo >= 0 then lo lor (Int_table.find wides t 1 0 lsl 30) else begin
-      let node k = Ints.get w.nodes (5*t+k) in
-      let k = node 0 land 15 in
-      let under x =
-        if x land wide_beyond <> 0 then ((x land (wide_beyond - 1)) lsr 1) lor wide_beyond lor (1 lsl 59)
-        else x lsr 1 in
-      let r =
-        if k = S.bound then (let i = node 1 in if i >= 60 then wide_beyond else 1 lsl i)
-        else if k = S.app then wide_support w (node 1) lor wide_support w (node 2)
-        else if k = S.lam || k = S.pi then wide_support w (node 1) lor under (wide_support w (node 2))
-        else if k = S.let_ then
-          wide_support w (node 1) lor wide_support w (node 2) lor under (wide_support w (node 3))
-        else if k = S.proj then wide_support w (node 3)
-        else 0 in
-      Int_table.add wides t 0 0 (r land ((1 lsl 30) - 1));
-      Int_table.add wides t 1 0 (r lsr 30);
-      r
-    end
-  end
-
-(* The frame of [range] values a term with this support reads, in [env]
-   extended by the values in stack slots first to stop-1 (the last one
-   innermost), with the placeholder in every slot it does not read. *)
-let frame_of w env first stop range support =
-  slot_room w range;
-  let at = get_nslots w and n = stop - first in
-  let hole = dummy w in
-  for i = 0 to range - 1 do
-    Ints.set w.slots (at + range - 1 - i)
-      (if support land (1 lsl i) = 0 then hole
-       else if i < n then Ints.get w.stack (stop - 1 - i) else lookup w env (i - n))
-  done;
-  set_nslots w (at + range);
-  frame_at w range
-
-(* Trimming past 30 variables, as below with the wide support; past 60
-   the environment is kept whole. *)
-let wide_trim w env range t =
-  if range > 60 then env else begin
-    let support = wide_support w t in
-    if support land wide_beyond <> 0 then env else begin
-      let m = Memo_cache.find w.trims env (64 + range) t in
-      if m >= 0 then m else begin
-        let r = frame_of w env 0 0 range support in
-        Memo_cache.add w.trims env (64 + range) t r; r
-      end
-    end
-  end
-
-let trim w env t =
-  let range = Ints.get w.nodes (5*t) lsr S.range_shift and support = Ints.get w.nodes (5*t+4) in
-  if range = 0 then 0
-  else if range > 30 then wide_trim w env range t
-  else begin
-    let full = (1 lsl range) - 1 in
-    if env_len w env = range && support land full = full then env
-    else begin
-      let tp = Memo_cache.slot w.trims env range support in
-      let m = Memo_cache.find_at w.trims tp env range support in
-      if m >= 0 then m else begin
-        let r = frame_of w env 0 0 range support in
-        Memo_cache.add_at w.trims tp env range support r; r
-      end
-    end
-  end
-
-
-(* Whether two environments hold the same value for every variable a
-   term reads. The support mask says which of the first thirty it reads;
-   past them, when it reads any, every variable below its loose range
-   is taken to be read. *)
-let agree w a b support range =
-  a = b || begin
-    let ok = ref true and m = ref (support land (S.beyond - 1)) and i = ref 0 in
-    (* Past a wide term's range the mask is only an upper bound. *)
-    while !ok && !m <> 0 && !i < range do
-      if !m land 1 <> 0 && lookup w a !i <> lookup w b !i then ok := false;
-      m := !m lsr 1; incr i
+(* Lay out the frame of a closure's term at the top of the stack, with
+   room for [room] more variables, and return its top. The caller gives
+   the stack back. *)
+let enter w v room =
+  let t = va w v in
+  let range = node w t 0 lsr S.range_shift in
+  let top = reserve w (range + room) + range in
+  if range > 0 then begin
+    let m = support w t and stack = w.stack and spine = w.spine in
+    let set = ref (low_set m) and at = ref (vb w v) in
+    while not (none !set) do
+      Ints.set stack (top - 1 - ctz !set) (Ints.get spine !at);
+      set := rest_of !set; incr at
     done;
-    if support land S.beyond <> 0 then begin
-      let i = ref 30 in
-      while !ok && !i < range do
-        if lookup w a !i <> lookup w b !i then ok := false;
-        incr i
-      done
-    end;
-    !ok
+    if m land far <> 0 then
+      Far_reads.iter_from !at (fun at i -> Ints.set stack (top - 1 - i) (Ints.get spine at))
+        (far_reads w t)
+  end;
+  top
+
+(* The frame of [t] with room for more variables: where it is, when it
+   ends the stack, else a copy. *)
+let extend w t top room =
+  if top = get_sp w then (ignore (reserve w room); top)
+  else begin
+    let range = node w t 0 lsr S.range_shift in
+    let copy = reserve w (range + room) + range in
+    let close = min range near in
+    Ints.blit w.stack (top - close) w.stack (copy - close) close;
+    if range > near then
+      Far_reads.iter_from 0 (fun _ i -> Ints.set w.stack (copy - 1 - i) (var w top i))
+        (ignore (wide_support w t); far_reads w t);
+    copy
   end
 
-let closure w t term env sub = intern w t term env sub (Ints.get w.envs (env_width*env+3) land 1 <> 0)
+(* Binders of one kind that follow each other from a term on. *)
+let chain w t k =
+  let body = if k = S.let_ then 3 else 2 in
+  let t = ref t and n = ref 0 in
+  while node w !t 0 land 15 = k do t := node w !t body; incr n done;
+  !n
 
 (* A local is its type and its rank among the live locals of that
    type. Scopes nest, so the live ranks are exactly 0 to depth - 1.
@@ -838,8 +779,6 @@ let attempt w steps f =
         if (get_budget w) <= 0 then raise_notrace Out_of_budget else -1
       end
 
-let[@inline] node w t k = Ints.get w.nodes (5*t+k)
-
 (* A theorem's proof, decoded into the session's arena if need be. *)
 let proof w p = S.proof w.store w.arena p
 
@@ -858,10 +797,10 @@ let proj w s i v =
   let r = if w.renovated then field w s i v else -1 in
   if r >= 0 then r else intern w vproj s i v (is_open w v)
 
-(* Two terms, each in its environment, that are the same term once
+(* Two terms, each in its frame, that are the same term once
    every free variable is replaced by its value. Nothing is evaluated.
    The same type written at two binder depths is such a pair: its
-   indices are shifted and its environments are laid out differently,
+   indices are shifted and its frames are laid out differently,
    so the two closures are different values that only a comparison
    level by level, under a fresh variable each, would find equal.
    False says nothing; `room` bounds the walk. *)
@@ -880,8 +819,8 @@ let rec alike w room t e ts s f ss depth =
         let i = node w t 1 and j = node w s 1 in
         if i < depth || j < depth then i = j
         else begin
-          let x = lookup w e (i - depth) in
-          x = lookup w f (j - depth) && tag w x <> vdummy
+          let x = var w e (i - depth) in
+          x = var w f (j - depth) && tag w x <> vdummy
         end
       end
       else if t = s && h lsr S.range_shift <= depth && (h land 16 = 0 || ts = ss) then true
@@ -908,89 +847,132 @@ let rec alike w room t e ts s f ss depth =
 (* After substitution, a captured function may be written out as a
    constant or a closed binder on the other side. A closed term reads
    no enclosing binders, so we can compare it starting at depth zero. *)
-and captured w room depth var env term sub =
-  let index = node w var 1 and h = node w term 0 in
+and captured w room depth loose env term sub =
+  let index = node w loose 1 and h = node w term 0 in
   index >= depth && h lsr S.range_shift = 0 && begin
-    let v = lookup w env (index - depth) and k = h land 15 in
+    let v = var w env (index - depth) and k = h land 15 in
     if k = S.const then
       tag w v = vconst && va w v = node w term 1 && vb w v = sub_list w (node w term 2) sub
-    else ((k = S.lam && tag w v = vlam) || (k = S.pi && tag w v = vpi))
-      && alike w room (va w v) (vb w v) (vc w v) term 0 sub 0
+    else ((k = S.lam && tag w v = vlam) || (k = S.pi && tag w v = vpi)) && begin
+      let base = get_sp w in
+      let r = alike w room (va w v) (enter w v 0) (vc w v) term 0 sub 0 in
+      set_sp w base; r
+    end
   end
 
-(* The stack slots in use from which beta calls are tracked, see deep_body. *)
+(* The same for two closures of one kind. *)
+let alike_closures w room a b =
+  let base = get_sp w in
+  let x = enter w a 0 in
+  let y = enter w b 0 in
+  let r = alike w room (va w a) x (vc w a) (va w b) y (vc w b) 0 in
+  set_sp w base; r
+
+(* The stack slots in use from which beta calls are tracked, see eval_body. *)
 let deep = 1 lsl 14
 
-let rec eval w t env sub =
+(* The value of a term in the frame that ends at [top]. *)
+let rec eval w t top sub =
   let h = node w t 0 in
+  if h land 15 = S.bound then var w top (node w t 1) else eval_term w t h top sub
+
+and eval_term w t h top sub =
   let k = h land 15 in
-  if k = S.bound then lookup w env (node w t 1) else begin
+  begin
     count w evals;
     (* Without universe parameters the substitution is irrelevant: drop
        it with a mask, not a branch, which mispredicted on a twelfth of
        all evaluations' mispredictions. *)
     let sub = sub land (- ((h lsr 4) land 1)) in
-    if h lsr S.range_shift = 0 then begin
-      (* A closed term has one value in a session. A table indexed by
-         the term's low bits answers for the ones met lately, constants
-         and closures included, without hashing. *)
-      let front = w.front and p = 3 * (t land front_mask) in
-      if Ints.get front p = t && Ints.get front (p+1) = sub then Ints.get front (p+2)
-      else begin
-        let r =
-          if k = S.app || k = S.let_ || k = S.proj then begin
-            (* Applications are kept exactly behind it. *)
-            let r = Int_table.find w.closed t sub 0 in
-            if r >= 0 then r else begin
-              let r = eval_node w t h k 0 sub in
-              Int_table.add w.closed t sub 0 r; r
-            end
-          end else eval_node w t h k 0 sub in
-        Ints.set front p t; Ints.set front (p+1) sub; Ints.set front (p+2) r; r
-      end
-    end
+    if h lsr S.range_shift = 0 then eval_closed w t k sub
+    else if k = S.lam then closure w vlam t top sub
+    else if k = S.pi then closure w vpi t top sub
     else begin
-      (* An open term has the lossy cache alone: closures included, so
-         a lambda met again is one probe, not a trim and a lookup. *)
-      let p = Memo_cache.slot w.evals t env sub in
-      let r = Memo_cache.find_at w.evals p t env sub in
-      if r >= 0 then r else begin
-        let r = eval_node w t h k env sub in
-        Memo_cache.add_at w.evals p t env sub r; r
+      let m = node w t 4 in
+      if m land S.beyond <> 0 || popcount m > Frame_cache.most then eval_large w t k top sub
+      else begin
+        let c = copy_of w t and cache = w.evaluated in
+        let p = Frame_cache.slot cache (hash_frame w t m top (roll (roll 0 c) sub)) in
+        let slots = cache.slots in
+        if Ints.get slots p = c && Ints.get slots (p+1) = sub && holds w t m top slots (p+2)
+        then Ints.get slots (p + Frame_cache.result)
+        else begin
+          let r = compute w t k top sub in
+          Ints.set slots p c; Ints.set slots (p+1) sub;
+          save w t m top slots (p+2);
+          Ints.set slots (p + Frame_cache.result) r; r
+        end
       end
     end
   end
 
-and eval_node w t h k env sub =
-  if k = S.lam then closure w vlam t (trim w env t) sub
-  else if k = S.pi then closure w vpi t (trim w env t) sub
-  else if k = S.const then mk_const w (node w t 1) (sub_list w (node w t 2) sub)
-  else if k = S.sort then mk_sort w (sub_level w (node w t 1) sub)
-  else if k = S.nat then of_z w (S.nat_at w.store w.arena (node w t 1))
-  else if k = S.str then of_string w (S.str_at w.store w.arena (node w t 1))
-  else if k = S.bytes then of_bytes w (S.str_at w.store w.arena (node w t 1))
+(* A closed term has one value in a session. A table indexed by the
+   term's low bits answers for the ones met lately, constants and
+   closures included, without hashing. Applications are kept exactly
+   behind it. *)
+and eval_closed w t k sub =
+  let front = w.front and p = 3 * (t land front_mask) in
+  if Ints.get front p = t && Ints.get front (p+1) = sub then Ints.get front (p+2)
   else begin
-    count w eval_misses;
-    if k = S.app then begin
-      (* Evaluate the whole spine at once. *)
-      (* The store keeps the spine length, so one walk evaluates the
-         arguments and ends at the head. *)
-      let n = node w t 3 in
-      let base = reserve w n in
-      let u = ref t in
-      for i = n - 1 downto 0 do
-        (* A bound variable, the commonest argument, is looked up here
-           rather than through a call. *)
-        let a = node w !u 2 in
-        let x = if node w a 0 land 15 = S.bound then lookup w env (node w a 1) else eval w a env sub in
-        w.stack.%(base+i) <- x; u := node w !u 1
-      done;
-      let r = apply_from w (eval w !u env sub) base (base + n) in
-      set_sp w (base); r
-    end else if k = S.let_ then begin
-      let v = eval w (node w t 2) env sub in
-      eval w (node w t 3) (bind1 w env (node w t 3) v) sub
-    end else proj w (node w t 1) (node w t 2) (eval w (node w t 3) env sub)
+    let r =
+      if k = S.app || k = S.let_ || k = S.proj then begin
+        let r = Int_table.find w.closed t sub 0 in
+        if r >= 0 then r else begin
+          let r = compute w t k (get_sp w) sub in
+          Int_table.add w.closed t sub 0 r; r
+        end
+      end
+      else if k = S.lam then closure w vlam t 0 sub
+      else if k = S.pi then closure w vpi t 0 sub
+      else if k = S.const then mk_const w (node w t 1) (sub_list w (node w t 2) sub)
+      else if k = S.sort then mk_sort w (sub_level w (node w t 1) sub)
+      else if k = S.nat then of_z w (S.nat_at w.store w.arena (node w t 1))
+      else if k = S.str then of_string w (S.str_at w.store w.arena (node w t 1))
+      else of_bytes w (S.str_at w.store w.arena (node w t 1)) in
+    Ints.set front p t; Ints.set front (p+1) sub; Ints.set front (p+2) r; r
+  end
+
+(* A term that reads more values than an entry of the cache holds has a
+   closure of its own, which remembers its value. *)
+and eval_large w t k top sub =
+  count w frames;
+  let v = closure w vvalue t top sub in
+  let m = Ints.get w.vals (val_width*v+core_memo) in
+  if m >= 0 then m else begin
+    let r = compute w t k top sub in
+    Ints.set w.vals (val_width*v+core_memo) r; r
+  end
+
+(* An application, let or projection, evaluated. *)
+and compute w t k top sub =
+  count w eval_misses;
+  if k = S.app then begin
+    (* The store keeps the spine length, so one walk evaluates the
+       arguments and ends at the head. *)
+    let n = node w t 3 in
+    let base = reserve w n in
+    let u = ref t in
+    for i = n - 1 downto 0 do
+      (* A variable, the commonest argument, takes no call. *)
+      let a = node w !u 2 in
+      let h = node w a 0 in
+      let x = if h land 15 = S.bound then var w top (node w a 1) else eval_term w a h top sub in
+      Ints.set w.stack (base+i) x; u := node w !u 1
+    done;
+    let r = apply_from w (eval w !u top sub) base (base + n) in
+    set_sp w base; r
+  end
+  else if k = S.proj then proj w (node w t 1) (node w t 2) (eval w (node w t 3) top sub)
+  else begin
+    let base = get_sp w and n = chain w t S.let_ in
+    let top = extend w t top n in
+    let t = ref t in
+    for i = top to top + n - 1 do
+      let x = eval w (node w !t 2) i sub in
+      Ints.set w.stack i x; t := node w !t 3
+    done;
+    let r = eval w !t (top + n) sub in
+    set_sp w base; r
   end
 
 and apply w f x =
@@ -1000,10 +982,9 @@ and apply w f x =
   set_sp w (base); r
 
 (* Apply to the arguments in stack slots first to stop-1. A run of
-   lambdas takes its arguments with no closure in between, and its body
-   reads them from the slots (eval_at): beta makes no environment. A
-   recursor rule's right side, a definition's body and a matcher's
-   minor premise are all applied this way. *)
+   lambdas takes its arguments with no closure in between. When the
+   function holds no values the arguments are its body's frame where
+   they are. Otherwise the frame is what it holds, then the arguments. *)
 and apply_from w f first stop =
   if first >= stop then f
   else if tag w f <> vlam then mk_apps w f first stop
@@ -1012,82 +993,37 @@ and apply_from w f first stop =
     let sub = vc w f in
     let body = ref (node w (va w f) 2) and i = ref (first + 1) in
     while !i < stop && node w !body 0 land 15 = S.lam do body := node w !body 2; incr i done;
-    let r = if first < deep then eval_body w !body (vb w f) first !i sub
-      else deep_body w !body (vb w f) first !i sub in
+    let r =
+      if node w (va w f) 0 lsr S.range_shift = 0 then eval_body w !body !i sub
+      else begin
+        let base = get_sp w and n = !i - first in
+        let top = enter w f n in
+        Ints.blit w.stack first w.stack top n;
+        let r = eval_body w !body (top + n) sub in
+        set_sp w base; r
+      end in
     apply_from w r !i stop
   end
 
-(* Once the argument stack is [deep], give a beta call the same
-   exact key as eval. Encountering that key while the call is still
-   open means a cycle, even if its stack slots have moved. This can
-   happen in a declaration using an earlier, rejected inductive type.
-   The threshold only starts tracking calls. It never limits a reduction.
-   A cycle passes any threshold, long before the native stack is used up;
-   tracking from the first block on cost ordinary deep proofs a third of
-   their time. *)
-and deep_body w t env first stop sub =
-  let env = bind w env t first stop in
-  let key = t,env,sub in
-  if Hashtbl.mem w.active key then begin
-    if get_budget w <> unlimited then raise_notrace Out_of_budget;
-    fail "cyclic beta reduction"
-  end;
-  Hashtbl.add w.active key ();
-  match eval w t env sub with
-  | r -> Hashtbl.remove w.active key; r
-  | exception exn -> Hashtbl.remove w.active key; raise exn
-
-(* A term in [env] extended by the values in stack slots first to
-   stop-1, the last one innermost, evaluated without making that
-   environment where it is not needed: a variable is one read of the
-   slots or of env, a closed term needs no environment, an application
-   evaluates its spine the same way, and a binder's closure gets its
-   frame straight from the slots. Only a let or a binder over more than
-   thirty variables is evaluated in the environment, made by bind. *)
-and eval_at w t env first stop sub =
-  let h = node w t 0 in
-  let k = h land 15 in
-  if k = S.bound then begin
-    let i = node w t 1 and n = stop - first in
-    if i < n then w.stack.%(stop - 1 - i) else lookup w env (i - n)
+(* Once the stack is [deep], a beta call is remembered by the closure of
+   its body while it is open. Meeting one again before it ends means a
+   cycle, even if its frame has moved. This can happen in a declaration
+   using an earlier, rejected inductive type. The threshold only starts
+   tracking calls. It never limits a reduction. A cycle passes any
+   threshold, long before the native stack is used up; tracking from the
+   first block on cost ordinary deep proofs a third of their time. *)
+and eval_body w t top sub =
+  if top < deep then eval w t top sub else begin
+    let key = closure w vvalue t top sub in
+    if Hashtbl.mem w.active key then begin
+      if get_budget w <> unlimited then raise_notrace Out_of_budget;
+      fail "cyclic beta reduction"
+    end;
+    Hashtbl.add w.active key ();
+    match eval w t top sub with
+    | r -> Hashtbl.remove w.active key; r
+    | exception exn -> Hashtbl.remove w.active key; raise exn
   end
-  else if h lsr S.range_shift = 0 then eval w t 0 sub
-  else if k = S.app && get_steps w <= 0 then eval w t (bind w env t first stop) sub
-  else if k = S.app then begin
-    count w evals; count w eval_misses;
-    set_steps w (get_steps w - 1);
-    let n = node w t 3 in
-    let base = reserve w n in
-    let u = ref t in
-    for i = n - 1 downto 0 do
-      let x = eval_at w (node w !u 2) env first stop sub in
-      w.stack.%(base+i) <- x; u := node w !u 1
-    done;
-    let r = apply_from w (eval_at w !u env first stop sub) base (base + n) in
-    set_sp w (base); r
-  end
-  else if (k = S.lam || k = S.pi) && h lsr S.range_shift <= 30 then begin
-    count w evals;
-    let frame = frame_of w env first stop (h lsr S.range_shift) (node w t 4) in
-    closure w (if k = S.lam then vlam else vpi) t frame (sub land (- ((h lsr 4) land 1)))
-  end
-  else if k = S.proj then proj w (node w t 1) (node w t 2) (eval_at w (node w t 3) env first stop sub)
-  else eval w t (bind w env t first stop) sub
-
-(* eval_at from outside: a body under beta, a matcher's alternative, a
-   Pi chain. eval_at keeps no memo, so a body whose subterms are shared
-   would be evaluated as the tree it unfolds to, exponentially larger
-   (a Mathlib proof took 11 s for 14,604 values). After body_steps
-   applications, the rest of the body goes through eval and its memo,
-   which gives the same values and keeps the sharing. Across Mathlib a
-   smaller budget shares more (instructions 4096: 1109B, 256: 995B, 64:
-   948B, 16: 920B) at about the same time from 256 down; ordinary
-   modules are unchanged at 64 (FASTER, 2026-12-20). *)
-and eval_body w t env first stop sub =
-  let saved = get_steps w in
-  set_steps w body_steps;
-  let r = eval_at w t env first stop sub in
-  set_steps w saved; r
 
 (* Apply a function to the arguments of an application. *)
 let apply_spine w f v =
@@ -1158,7 +1094,10 @@ let structure_like w n =
     | _ -> false
   end
 
-let pi_dom w p = eval w (node w (va w p) 1) (vb w p) (vc w p)
+let pi_dom w p =
+  let base = get_sp w in
+  let r = eval w (node w (va w p) 1) (enter w p 0) (vc w p) in
+  set_sp w base; r
 
 let rec whnf_core w v0 =
   let t = tag w v0 in
@@ -1323,7 +1262,7 @@ and matcher w v n (m : S.matcher) =
           let base = spread w v in
           let stop = get_sp w in
           let sub = sub_of w n (vb w (head w v)) in
-          let at t = eval_body w t 0 base (base + m.arity) sub in
+          let at t = eval w t (base + m.arity) sub in
           let major = r.params + 1 + r.indices in
           let fire i field =
             let nf = r.rules.(i).S.fields and extra = Array.length m.args - c.arity
@@ -1448,17 +1387,35 @@ and is_prop w ty = level_is_zero w (ensure_sort w (type_of w ty))
 (* The codomain of a function type at an argument. The type of a
    lambda has no codomain term: it is the type of the body. *)
 and pi_apply w p x =
-  let t = va w p in
-  let env = bind1 w (vb w p) (node w t 2) x in
-  if tag w p = vpi then eval w (node w t 2) env (vc w p)
+  let known = if tag w p = vpit then Ints.get w.vals (val_width*p+body_type) else -1 in
+  if known >= 0 && node w (node w (va w p) 2) 0 land 15 <> S.lam then known else
+  let base = get_sp w in
+  let top = enter w p 1 in
+  Ints.set w.stack top x;
+  let body = node w (va w p) 2 and sub = vc w p in
+  let r =
+    if tag w p = vpi then eval w body (top + 1) sub
+    else begin
+      let known = if sub <> 0 then -1 else type_on_record w body (top + 1) in
+      if known >= 0 then known else type_of w (eval w body (top + 1) sub)
+    end in
+  (* What is left of the run of lambdas has the same body. *)
+  if known >= 0 && tag w r = vpit then Ints.set w.vals (val_width*r+body_type) known;
+  set_sp w base; r
+
+(* The type inferred for a term in a frame, if it is still remembered. *)
+and type_on_record w t top =
+  let h = node w t 0 in
+  let key = ikey w h in
+  if h lsr S.range_shift = 0 then Memo_cache.find w.infers t 0 key
   else begin
-    let body = node w t 2 in
-    let h = node w body 0 in
-    let cached =
-      if vc w p <> 0 then -1
-      else Memo_cache.find w.infers body (if h lsr S.range_shift = 0 then 0 else env)
-          (ikey w h) in
-    if cached >= 0 then cached else type_of w (eval w body env (vc w p))
+    let m = node w t 4 in
+    if m land S.beyond <> 0 || popcount m > Frame_cache.most then -1 else begin
+      let c = copy_of w t and slots = w.typed.slots in
+      let p = Frame_cache.slot w.typed (hash_frame w t m top (roll (roll 0 c) key)) in
+      if Ints.get slots p = c && Ints.get slots (p+1) = key && holds w t m top slots (p+2)
+      then Ints.get slots (p + Frame_cache.result) else -1
+    end
   end
 
 (* The type of a value that is already known to be well typed. *)
@@ -1470,7 +1427,11 @@ and type_of w v =
       if t = vapp then apply_type w (type_of w (va w v)) v 0
       else if t = vfvar then va w v
       else if t = vconst then const_type w (va w v) (vb w v)
-      else if t = vlam then intern w vpit (va w v) (vb w v) (vc w v) (is_open w v)
+      else if t = vlam then begin
+        let base = get_sp w in
+        let r = closure w vpit (va w v) (enter w v 0) (vc w v) in
+        set_sp w base; r
+      end
       else if t = vsort then mk_sort w (lsucc w (va w v))
       else if t = vnat || t = vbig then known w w.store.known.nat "Nat"
       else if t = vstr then known w w.store.known.string "String"
@@ -1488,25 +1449,27 @@ and type_of w v =
   end
 
 (* The type of an application from the type of its head: walk the
-   function type's Pi chain with one environment push per argument,
-   evaluating only the final codomain. An argument its codomain does
-   not mention is replaced by the placeholder. *)
+   function type's Pi chain with the arguments as its frame, evaluating
+   only the final codomain. *)
 and apply_type w ty v i =
   if i = vc w v then ty else begin
     let p = ensure_pi w ty in
     if tag w p = vpit then apply_type w (pi_apply w p (arg w v i)) v (i+1)
     else begin
-      let body = node w (va w p) 2 in
-      apply_chain w body (bind1 w (vb w p) body (arg w v i)) (vc w p) v (i+1)
+      let base = get_sp w in
+      let top = enter w p (vc w v - i) in
+      Ints.set w.stack top (arg w v i);
+      let r = apply_chain w (node w (va w p) 2) (top + 1) (vc w p) v (i+1) in
+      set_sp w base; r
     end
   end
 
-and apply_chain w t env sub v i =
-  if i = vc w v then eval w t env sub
+and apply_chain w t top sub v i =
+  if i = vc w v then eval w t top sub
   else if node w t 0 land 15 = S.pi then begin
-    let body = node w t 2 in
-    apply_chain w body (bind1 w env body (arg w v i)) sub v (i+1)
-  end else apply_type w (eval w t env sub) v i
+    Ints.set w.stack top (arg w v i);
+    apply_chain w (node w t 2) (top + 1) sub v (i+1)
+  end else apply_type w (eval w t top sub) v i
 
 and proj_type w s i x tx check =
   let ty = whnf w tx in
@@ -1567,7 +1530,7 @@ and defeq w a b =
 and quick w a b =
   let s = tag w a and t = tag w b in
   if s = t && (s = vlam || s = vpi)
-     && alike w (ref 256) (va w a) (vb w a) (vc w a) (va w b) (vb w b) (vc w b) 0 then 1
+     && alike_closures w (ref 256) a b then 1
   else if s = vlam && t = vlam then (if binding w a b then 1 else 0)
   else if (s = vpi || s = vpit) && (t = vpi || t = vpit) then (if binding w a b then 1 else 0)
   else if s = vsort && t = vsort then (if level_eq w (va w a) (va w b) then 1 else 0)
@@ -1579,7 +1542,7 @@ and instantiate w f x = if tag w f = vlam then apply w f x else pi_apply w f x
 
 (* Two lambdas, or two function types: domains, then bodies at a shared
    free variable. While both bodies are binders of the same kind the two
-   closures are walked as terms and environments, and a value is made
+   closures are walked as terms and frames, and a value is made
    only for the bodies the walk stops at. A binder neither body reads
    needs no variable. *)
 and binding w a b =
@@ -1596,8 +1559,11 @@ and binding w a b =
         t := instantiate w !t x; s := instantiate w !s x
       end
     end else begin
-      let tt = ref (va w !t) and te = ref (vb w !t) and tsub = vc w !t in
-      let st = ref (va w !s) and se = ref (vb w !s) and ssub = vc w !s in
+      let tt = ref (va w !t) and tsub = vc w !t in
+      let st = ref (va w !s) and ssub = vc w !s in
+      let base = get_sp w and room = min (chain w !tt kind) (chain w !st kind) in
+      let te = ref (enter w !t room) in
+      let se = ref (enter w !s room) in
       let walking = ref true in
       while !result < 0 && !walking do
         let dt = eval w (node w !tt 1) !te tsub and ds = eval w (node w !st 1) !se ssub in
@@ -1606,14 +1572,15 @@ and binding w a b =
           let tb = node w !tt 2 and sb = node w !st 2 in
           let tr = node w tb 4 land 1 <> 0 and sr = node w sb 4 land 1 <> 0 in
           let x = if tr || sr then open_local w ds else dummy w in
-          te := bind1 w !te tb x;
-          se := bind1 w !se sb x;
+          Ints.set w.stack !te x; incr te;
+          Ints.set w.stack !se x; incr se;
           if node w tb 0 land 15 = kind && node w sb 0 land 15 = kind then begin tt := tb; st := sb end
           else begin
             t := eval w tb !te tsub; s := eval w sb !se ssub; walking := false
           end
         end
-      done
+      done;
+      set_sp w base
     end;
     if !result < 0 then begin
       let binder v = let g = tag w v in g = vpi || g = vpit in
@@ -1681,7 +1648,7 @@ and copied_args w a b =
       let k = tag w x in
       k = tag w y &&
       if k = vlam || k = vpi then
-        alike w room (va w x) (vb w x) (vc w x) (va w y) (vb w y) (vc w y) 0
+        alike_closures w room x y
       else if k = vapp && va w x = va w y && vc w x = vc w y then begin
         decr room;
         !room >= 0 && args room x y (vc w x - 1)
@@ -2029,174 +1996,205 @@ and unit_like w t s =
        | _ -> false)
   | _ -> false
 
-(* Check a term of the declaration being added in an environment of
-   values for its bound variables, and return its type. *)
-let rec infer w t env =
+(* Check a term of the declaration being added in the frame that ends at
+   [top], and return its type. *)
+let rec infer w t top =
   let h = node w t 0 in
-  let env = if h lsr S.range_shift = 0 then 0 else env in
   let k = h land 15 in
-  if k = S.bound then type_of w (lookup w env (node w t 1)) else
-  let key = ikey w h in
-  count w infers;
-  let ip = Memo_cache.slot w.infers t env key in
-  let m = Memo_cache.find_at w.infers ip t env key in
-  if m >= 0 then m else
-  (* An open term has the same type in any environment that agrees
-     with the last one on every variable the term reads. *)
-  let sp = Memo_cache.Pair.slot w.seen t key in
-  let known =
-    if env = 0 then -1 else
-    let #(before,ty) = Memo_cache.Pair.find_at w.seen sp t key in
-    if before >= 0 && agree w before env (node w t 4) (h lsr S.range_shift)
-    then ty else -1 in
-  if known >= 0 then begin Memo_cache.add_at w.infers ip t env key known; known end
-  else begin
-    tick w; count w infer_misses;
-    let r =
-      if k = S.app then begin
-        (* Check the whole spine against the Pi chain of the head's type;
-           the store keeps the spine's length. *)
-        let n = node w t 3 in
-        let base = reserve w n in
-        let u = ref t in
-        for i = n - 1 downto 0 do w.stack.%(base+i) <- node w !u 2; u := node w !u 1 done;
-        let r = check_args w (infer w !u env) env base (base + n) in
-        set_sp w (base); r
-      end else if k = S.const then begin
-        let n = node w t 1 in
-        if n < 0 then fail "unknown constant";
-        let d = w.store.decls.(n) in
-        if d.line >= w.limit then fail "forward or recursive reference to %s" d.name;
-        if d.safety > w.mode then
-          fail "%s is %s and may not be used here" d.name (if d.safety = S.unsafe then "unsafe" else "partial");
-        let us = S.list_at w.store w.arena (node w t 2) in
-        Array.iter (validate w) us;
-        if Array.length us <> Array.length d.params then fail "wrong universe arity for %s" d.name;
-        const_type w n (sub_list w (node w t 2) 0)
-      end else if k = S.lam then begin
-        let env = trim w env t in
-        ignore (ensure_sort w (infer w (node w t 1) env));
-        let x = open_local w (eval w (node w t 1) env 0) in
-        ignore (infer w (node w t 2) (bind1 w env (node w t 2) x));
-        close_local w x;
-        closure w vpit t env 0
-      end else if k = S.pi then begin
-        let u = ensure_sort w (infer w (node w t 1) env) in
-        let x = open_local w (eval w (node w t 1) env 0) in
-        let v = ensure_sort w (infer w (node w t 2) (bind1 w env (node w t 2) x)) in
-        close_local w x;
-        mk_sort w (limax w u v)
-      end else if k = S.let_ then begin
-        ignore (ensure_sort w (infer w (node w t 1) env));
-        let tv = infer w (node w t 2) env in
-        if not (defeq w tv (eval w (node w t 1) env 0)) then fail "type mismatch in a let";
-        infer w (node w t 3) (bind1 w env (node w t 3) (eval w (node w t 2) env 0))
-      end else if k = S.sort then begin
-        validate w (node w t 1);
-        mk_sort w (lsucc w (sub_level w (node w t 1) 0))
-      end else if k = S.proj then begin
-        let tx = infer w (node w t 3) env in
-        proj_type w (node w t 1) (node w t 2) (eval w (node w t 3) env 0) tx true
+  if k = S.bound then type_of w (var w top (node w t 1)) else begin
+    let key = ikey w h in
+    count w infers;
+    if h lsr S.range_shift = 0 then begin
+      let p = Memo_cache.slot w.infers t 0 key in
+      let r = Memo_cache.find_at w.infers p t 0 key in
+      if r >= 0 then r else begin
+        let r = infer_node w t k top in
+        Memo_cache.add_at w.infers p t 0 key r; r
+      end
+    end else begin
+      let m = node w t 4 in
+      if m land S.beyond <> 0 || popcount m > Frame_cache.most then begin
+        let v = closure w vtype t top key in
+        let r = Ints.get w.vals (val_width*v+type_memo) in
+        if r >= 0 then r else begin
+          let r = infer_node w t k top in
+          Ints.set w.vals (val_width*v+type_memo) r; r
+        end
       end else begin
-        let n,what =
-          if k = S.nat then w.store.known.nat,"Nat"
-          else if k = S.str then w.store.known.string,"String"
-          else w.store.known.byte_array,"ByteArray" in
-        if n < 0 || w.store.decls.(n).line >= w.limit then fail "%s is not declared" what;
-        (* A literal stands for constructors, which an axiom lacks. *)
-        (match w.store.decls.(n).kind with
-         | S.Induct _ -> ()
-         | _ -> fail "a literal needs the inductive type %s" what);
-        if k = S.nat then ignore (Kernel_nat.literal (S.nat_at w.store w.arena (node w t 1)))
-        else if k = S.str && not (String.is_valid_utf_8 (S.str_at w.store w.arena (node w t 1))) then
-          fail "invalid UTF-8 in string literal";
-        mk_const w n 0
-      end in
-    Memo_cache.add_at w.infers ip t env key r;
-    if env <> 0 then Memo_cache.Pair.add_at w.seen sp t key #(env,r);
-    r
+        let c = copy_of w t and slots = w.typed.slots in
+        let p = Frame_cache.slot w.typed (hash_frame w t m top (roll (roll 0 c) key)) in
+        if Ints.get slots p = c && Ints.get slots (p+1) = key && holds w t m top slots (p+2)
+        then Ints.get slots (p + Frame_cache.result)
+        else begin
+          let r = infer_node w t k top in
+          Ints.set slots p c; Ints.set slots (p+1) key;
+          save w t m top slots (p+2);
+          Ints.set slots (p + Frame_cache.result) r; r
+        end
+      end
+    end
+  end
+
+and infer_node w t k top =
+  tick w; count w infer_misses;
+  if k = S.app then begin
+    (* Check the whole spine against the Pi chain of the head's type;
+       the store keeps the spine's length. *)
+    let n = node w t 3 in
+    let base = reserve w n in
+    let u = ref t in
+    for i = n - 1 downto 0 do w.stack.%(base+i) <- node w !u 2; u := node w !u 1 done;
+    let r = check_args w (infer w !u top) top base (base + n) in
+    set_sp w (base); r
+  end else if k = S.const then begin
+    let n = node w t 1 in
+    if n < 0 then fail "unknown constant";
+    let d = w.store.decls.(n) in
+    if d.line >= w.limit then fail "forward or recursive reference to %s" d.name;
+    if d.safety > w.mode then
+      fail "%s is %s and may not be used here" d.name (if d.safety = S.unsafe then "unsafe" else "partial");
+    let us = S.list_at w.store w.arena (node w t 2) in
+    Array.iter (validate w) us;
+    if Array.length us <> Array.length d.params then fail "wrong universe arity for %s" d.name;
+    const_type w n (sub_list w (node w t 2) 0)
+  end else if k = S.lam then begin
+    (* A run of lambdas is one walk. Its type is found again from the
+       term, so nothing is kept for the lambdas inside. *)
+    let base = get_sp w and depth = w.nlive and n = chain w t S.lam in
+    let top = extend w t top n in
+    let body = ref t in
+    for i = top to top + n - 1 do
+      ignore (ensure_sort w (infer w (node w !body 1) i));
+      let x = open_local w (eval w (node w !body 1) i 0) in
+      Ints.set w.stack i x; body := node w !body 2
+    done;
+    let ty = infer w !body (top + n) in
+    let r = closure w vpit t top 0 in
+    if not (is_open w ty) then Ints.set w.vals (val_width*r+body_type) ty;
+    close_to w depth;
+    set_sp w base; r
+  end else if k = S.pi then begin
+    let base = get_sp w in
+    let u = ensure_sort w (infer w (node w t 1) top) in
+    let x = open_local w (eval w (node w t 1) top 0) in
+    let inner = extend w t top 1 in
+    Ints.set w.stack inner x;
+    let v = ensure_sort w (infer w (node w t 2) (inner + 1)) in
+    close_local w x;
+    set_sp w base;
+    mk_sort w (limax w u v)
+  end else if k = S.let_ then begin
+    let base = get_sp w and n = chain w t S.let_ in
+    let top = extend w t top n in
+    let t = ref t in
+    for i = top to top + n - 1 do
+      ignore (ensure_sort w (infer w (node w !t 1) i));
+      let tv = infer w (node w !t 2) i in
+      if not (defeq w tv (eval w (node w !t 1) i 0)) then fail "type mismatch in a let";
+      let x = eval w (node w !t 2) i 0 in
+      Ints.set w.stack i x; t := node w !t 3
+    done;
+    let r = infer w !t (top + n) in
+    set_sp w base; r
+  end else if k = S.sort then begin
+    validate w (node w t 1);
+    mk_sort w (lsucc w (sub_level w (node w t 1) 0))
+  end else if k = S.proj then begin
+    let tx = infer w (node w t 3) top in
+    proj_type w (node w t 1) (node w t 2) (eval w (node w t 3) top 0) tx true
+  end else begin
+    let n,what =
+      if k = S.nat then w.store.known.nat,"Nat"
+      else if k = S.str then w.store.known.string,"String"
+      else w.store.known.byte_array,"ByteArray" in
+    if n < 0 || w.store.decls.(n).line >= w.limit then fail "%s is not declared" what;
+    (* A literal stands for constructors, which an axiom lacks. *)
+    (match w.store.decls.(n).kind with
+     | S.Induct _ -> ()
+     | _ -> fail "a literal needs the inductive type %s" what);
+    if k = S.nat then ignore (Kernel_nat.literal (S.nat_at w.store w.arena (node w t 1)))
+    else if k = S.str && not (String.is_valid_utf_8 (S.str_at w.store w.arena (node w t 1))) then
+      fail "invalid UTF-8 in string literal";
+    mk_const w n 0
   end
 
 (* Whether a term has the given type. *)
-and check_arg w x env ty =
+and check_arg w x top ty =
   if is_eager w x && not w.eager then begin
-    let t = infer w x env in
+    let t = infer w x top in
     w.eager <- true;
     match defeq w t ty with
     | r -> w.eager <- false; r
     | exception e -> w.eager <- false; raise e
   end else
-  if node w x 0 land 15 = S.lam && tag w ty = vpi then check_lam w x env ty
-  else defeq w (infer w x env) ty
+  if node w x 0 land 15 = S.lam && tag w ty = vpi then check_lam w x top ty
+  else defeq w (infer w x top) ty
 
 (* A lambda against a function type, binder by binder: each binder's
    type must be a type equal to the expected domain, and the body must
    have the codomain at the same variable. This decides what inferring
    the lambda's type and comparing it would, without making that type.
-   The expected type's Pi chain is walked as a term and an environment. *)
-and check_lam w t env want =
-  let depth = w.nlive in
-  let t = ref t and env = ref (trim w env t) in
-  let want = ref want and ok = ref true in
+   The expected type's Pi chain is walked as a term and a frame. *)
+and check_lam w t top want =
+  let depth = w.nlive and base = get_sp w in
+  let top = ref (extend w t top (chain w t S.lam)) in
+  let t = ref t and want = ref want and ok = ref true in
   while !ok && node w !t 0 land 15 = S.lam && tag w !want = vpi do
-    let p = !want in
-    let wt = ref (va w p) and wenv = ref (vb w p) and ws = vc w p in
-    let wd = ref (pi_dom w p) and walking = ref true in
+    let p = !want and inner = get_sp w in
+    let wt = ref (va w p) and ws = vc w p in
+    let wtop = ref (enter w p (min (chain w !t S.lam) (chain w !wt S.pi))) in
+    let walking = ref true in
     while !ok && !walking do
       let dom = node w !t 1 in
-      ignore (ensure_sort w (infer w dom !env));
-      let d = eval w dom !env 0 in
-      if not (defeq w d !wd) then ok := false
+      ignore (ensure_sort w (infer w dom !top));
+      let d = eval w dom !top 0 in
+      if not (defeq w d (eval w (node w !wt 1) !wtop ws)) then ok := false
       else begin
         let x = open_local w d in
-        env := bind1 w !env (node w !t 2) x;
-        let wbody = node w !wt 2 in
-        wenv := bind1 w !wenv wbody x;
-        t := node w !t 2;
-        if node w wbody 0 land 15 = S.pi && node w !t 0 land 15 = S.lam then begin
-          wt := wbody; wd := eval w (node w wbody 1) !wenv ws
-        end else begin
-          want := eval w wbody !wenv ws; walking := false
+        Ints.set w.stack !top x; incr top;
+        Ints.set w.stack !wtop x; incr wtop;
+        t := node w !t 2; wt := node w !wt 2;
+        if not (node w !wt 0 land 15 = S.pi && node w !t 0 land 15 = S.lam) then begin
+          want := eval w !wt !wtop ws; walking := false
         end
       end
-    done
+    done;
+    set_sp w inner
   done;
-  let r = !ok && check_arg w !t !env !want in
+  let r = !ok && check_arg w !t !top !want in
   close_to w depth;
-  r
+  set_sp w base; r
 
-(* The type on record for an application node, or -1. *)
-(* The argument terms are in stack slots i to stop-1. *)
-and check_args w ty env i stop =
+(* A function type applied to the argument terms in stack slots i to
+   stop-1, each checked in the frame at [top] against its domain. *)
+and check_args w ty top i stop =
   if i = stop then ty else begin
     let p = ensure_pi w ty in
-    let x = w.stack.%(i) in
-    if not (check_arg w x env (pi_dom w p)) then fail "type mismatch in an application";
     if tag w p = vpit then begin
-      check_args w (pi_apply w p (eval w x env 0)) env (i+1) stop
+      let x = w.stack.%(i) in
+      if not (check_arg w x top (pi_dom w p)) then fail "type mismatch in an application";
+      check_args w (pi_apply w p (eval w x top 0)) top (i+1) stop
     end else begin
-      let body = node w (va w p) 2 in
-      let vals = reserve w (stop - i) in
-      w.stack.%(vals) <- (if node w body 4 land 1 <> 0 then eval w x env 0 else dummy w);
-      let r = check_chain w body (vb w p) (vc w p) env vals (vals + 1) (i+1) stop in
-      set_sp w vals; r
+      let base = get_sp w in
+      let r = check_chain w (va w p) (enter w p (stop - i)) (vc w p) top i stop in
+      set_sp w base; r
     end
   end
 
-(* The rest of a Pi chain, the term [t] in [tenv] extended by the
-   arguments' values in stack slots vals to top-1, against the argument
-   terms in slots i to stop-1. Its domains and codomain are evaluated by
-   eval_at, so no environment is made an argument. *)
-and check_chain w t tenv sub env vals top i stop =
-  if i = stop then eval_body w t tenv vals top sub
-  else if node w t 0 land 15 = S.pi then begin
+(* The rest of a Pi chain, the term [t] in the frame at [inner], against
+   the argument terms in slots i to stop-1. The arguments' values are
+   the chain's own frame. An argument the codomain does not mention is
+   checked but not evaluated. *)
+and check_chain w t inner sub top i stop =
+  if i < stop && node w t 0 land 15 = S.pi then begin
     let x = w.stack.%(i) in
-    if not (check_arg w x env (eval_body w (node w t 1) tenv vals top sub)) then
+    if not (check_arg w x top (eval w (node w t 1) inner sub)) then
       fail "type mismatch in an application";
     let body = node w t 2 in
-    w.stack.%(top) <- (if node w body 4 land 1 <> 0 then eval w x env 0 else dummy w);
-    check_chain w body tenv sub env vals (top + 1) (i+1) stop
-  end else check_args w (eval_body w t tenv vals top sub) env i stop
+    let v = if node w body 4 land 1 <> 0 then eval w x top 0 else dummy w in
+    Ints.set w.stack inner v;
+    check_chain w body (inner + 1) sub top (i+1) stop
+  end else check_args w (eval w t inner sub) top i stop
 
 and validate w l =
   if l <> 0 then begin
@@ -2346,7 +2344,7 @@ let check_recursor w ~fuel i =
 
 (* Whether a value mentions a member of the inductive block declared at
    [line]: through a constant, an argument, a projected structure, or a
-   closure's term and the values its environment gives that term. *)
+   closure's term and the values it holds. *)
 let mentions_block w line v =
   let decls = w.store.decls in
   let terms = Hashtbl.create 16 and values = Hashtbl.create 16 in
@@ -2378,13 +2376,11 @@ let mentions_block w line v =
           end
           else if t = vproj then value (vc w v)
           else if t = vlam || t = vpi || t = vpit then begin
-            let body = va w v and env = vb w v in
+            let body = va w v in
             term body || begin
-              let range = node w body 0 lsr S.range_shift in
-              let found = ref false and i = ref 0 in
-              while not !found && !i < range do
-                let x = lookup w env !i in
-                if tag w x <> vdummy && value x then found := true;
+              let n = reads w body (support w body) and found = ref false and i = ref 0 in
+              while not !found && !i < n do
+                found := value (Ints.get w.spine (vb w v + !i));
                 incr i
               done;
               !found

@@ -77,10 +77,9 @@ value leanox_prefer_huge(value v)
    reservation larger than memory from being refused. External to the
    runtime: Ints.reserve unmaps it with leanox_unreserve once the
    collector finds it unreachable. */
-value leanox_reserve(value n)
+static value reserve(intnat count, size_t width, int kind)
 {
-  intnat count = Long_val(n);
-  size_t bytes = (size_t) count * 4;
+  size_t bytes = (size_t) count * width;
 #ifndef MAP_NORESERVE
 #define MAP_NORESERVE 0
 #endif
@@ -88,15 +87,18 @@ value leanox_reserve(value n)
                  MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
   if (p == MAP_FAILED) caml_failwith("cannot reserve address space for terms");
   prefer_huge(p, bytes);
-  return caml_ba_alloc_dims(CAML_BA_INT32 | CAML_BA_C_LAYOUT | CAML_BA_EXTERNAL, 1, p, count);
+  return caml_ba_alloc_dims(kind | CAML_BA_C_LAYOUT | CAML_BA_EXTERNAL, 1, p, count);
 }
+
+value leanox_reserve(value n) { return reserve(Long_val(n), 4, CAML_BA_INT32); }
+value leanox_reserve64(value n) { return reserve(Long_val(n), 8, CAML_BA_INT64); }
 
 value leanox_unreserve(value v)
 {
   struct caml_ba_array *b = Caml_ba_array_val(v);
   if ((b->flags & CAML_BA_MANAGED_MASK) == CAML_BA_EXTERNAL && b->proxy == NULL
       && b->num_dims == 1 && b->dim[0] > 0) {
-    size_t bytes = (size_t) b->dim[0] * 4;
+    size_t bytes = caml_ba_byte_size(b);
     b->dim[0] = 0;
     munmap(b->data, bytes);
   }
@@ -216,4 +218,21 @@ value leanox_map_into(value v, value fd, value at, value len)
   if (n > caml_ba_byte_size(b)) return Val_false;
   void *p = mmap(b->data, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_FIXED, Int_val(fd), (off_t) pos);
   return Val_bool(p == b->data);
+}
+
+/* Named for the compiler's builtins, which take their place. */
+#include <stdint.h>
+intnat caml_int64_ctz_unboxed_to_untagged(int64_t x) { return x ? __builtin_ctzll((uint64_t)x) : 64; }
+intnat caml_int_popcnt_untagged_to_untagged(intnat x) { return __builtin_popcountll((uint64_t)x); }
+value leanox_ctz_boxed(value x) { return Val_long(caml_int64_ctz_unboxed_to_untagged(Int64_val(x))); }
+value leanox_popcount_boxed(value x) { return Val_long(caml_int_popcnt_untagged_to_untagged(Long_val(x))); }
+
+/* Claim a free word of an off-heap array: 0 becomes [v] for one caller. */
+intnat leanox_claim(value a, intnat i, int64_t v) {
+  int64_t free = 0;
+  return __atomic_compare_exchange_n((int64_t *)Caml_ba_data_val(a) + i, &free, v, 0,
+                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+}
+value leanox_claim_boxed(value a, value i, value v) {
+  return Val_long(leanox_claim(a, Long_val(i), Int64_val(v)));
 }

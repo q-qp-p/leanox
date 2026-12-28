@@ -23,7 +23,7 @@
 module S = Store
 open Cache_io
 
-let format = 7
+let format = 8
 let align = 65536
 let magic = "LEANOXC1"
 let prologue = 128

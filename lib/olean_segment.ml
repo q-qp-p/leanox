@@ -157,7 +157,7 @@ module Into_segment = struct
   let again _ _ _ = ()
   let add d h a b c mask =
     let i = d.seg_nodes.len / S.width in
-    S.push5 d.seg_nodes h a b c mask;
+    S.push_term d.seg_nodes h a b c mask;
     i
   let[@inline] word d i k = d.seg_nodes.data.S.%(S.width*i+k)
   let level_node d k a b =

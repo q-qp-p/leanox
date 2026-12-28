@@ -21,6 +21,7 @@ external free_made : t -> unit = "leanox_free" [@@noalloc]
 let free a = free_made a; unreserve a
 let[@inline] length (a : t) = Bigarray.Array1.dim a
 let[@inline] get (a : t) i = Int32.to_int (Bigarray.Array1.unsafe_get a i)
+let[@inline] get64 (a : t) i = Int64.of_int32 (Bigarray.Array1.unsafe_get a i)
 let[@inline] set (a : t) i v = Bigarray.Array1.unsafe_set a i (Int32.of_int v)
 let fill (a : t) v = Bigarray.Array1.fill a (Int32.of_int v)
 
