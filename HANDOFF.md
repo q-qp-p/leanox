@@ -1,21 +1,42 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 01:15, frames kernel.** Goal: among the top in the
-Lean Kernel Arena. Arena pull request 635 (9d00de8) was merged at 00:25:
-502 of 502, Mathlib 908.8 G instructions and 22.92 s (0.3.3: 1,050.7 G,
-21.63 s). The leaders among full checkers are near 170 G and 6 s. `main`
-is still f1aa249; no release was made.
+**2026-12-28 resume · 10:50, soundness before speed.** Goal: among the
+top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on the board:
+502 of 502, Mathlib 908.8 G instructions, 22.92 s. Branch
+checkpoint/simp-index has the frames kernel and the repairs below. Next
+Arena entry: 00:17 at the earliest, only when every check has passed on
+the exact commit. To do on it: the suites, 614 histories, Arena files, 15
+fuzz families, Mathlib export and .olean, race runs of bad files with 2, 4
+and 8 workers. None of these has been completed since ab879a6.
 
-Branch checkpoint/simp-index has the frames kernel (ea3fd45, 6fc5e33).
-The full suites passed on both. The commit after them keeps wide terms'
-far variables in Term.Ids and not in a generic Hashtbl: Mathlib export
-770 to 752 G in one pair at 8 workers. It passed the 614 histories, the
-Arena's 514 files and the 15 fuzz families; the suites were not repeated.
-Next: time it on x86 against 9d00de8 (from 03:27, Morrobay is shared).
-Open question there: OCAMLRUNPARAM=o=400 takes 722 G and 1 GB more.
-Of the kernel's time on Mathlib about 9% goes to universe levels.
-Next Arena entry: open by 07:17 for the merge at 08:17. Morrobay: ask rat
-for a turn; /w/cg.sh in leanox-arena counts instructions by function.
+All builds and tests run in leanox-arena on Morrobay: 4 processes, nice
+10, a memory limit each, the whole process group killed at a timeout, and
+nothing while ~/.bench-turn exists there. On the Mac only editing.
+
+For Alexy to decide: 0.3.3, 0.3.4 and main have the gap for huge files.
+
+## 2026-12-28 · Three repairs
+
+A warning from Orleans led to all of them.
+
+- Lines past 2^30 were clipped on one side of a comparison, so two
+  theorems could prove each other. Shown with the limit at 255. A real
+  file would need about 40 GB. In every version since 3e49252. e9e331e.
+- The frames kernel (ea3fd45 to ab879a6, never on the Arena) read a loose
+  variable of a declaration not yet checked from outside the stack: SIGBUS
+  in about 3% of runs of loose-bvar-value with 4 workers. 9d00de8 is not
+  affected. All such terms now go through Nbe.eval_root. After it: 0
+  crashes in 6,000 runs with 4 workers, and in 6,000 more of two bad files
+  with 2, 4 and 8. test/malformed.py shows it with one worker.
+- A block could claim 2^32 fields (8.6 GB) or 2^40 parameters (no end).
+  Store.bounded limits these numbers to 2^20. 903 altered files: no
+  verdict but refusal, and the crash above was found by them.
+
+Types that take the names outParam, semiOutParam, optParam and autoParam
+were refused all along (test/marker_names.py).
+
+An early form of the 903-file test left checkers running after a timeout,
+and probably caused the Mac's restart at 02:31.
 
 ## 2026-12-28 · Frames on the stack, first copies
 

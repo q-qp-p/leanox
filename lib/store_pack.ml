@@ -170,7 +170,7 @@ let[@inline always] finish ~edition b ids ~term (ds : 'e Env.declaration iarray)
       | Quotient ->
           Quot (match d.name with
             | "Quot" -> 0 | "Quot.mk" -> 1 | "Quot.lift" -> 2 | _ -> 3) in
-    { name = d.name; params; scope; ty; kind; line = d.line; safety = safe }) in
+    { name = d.name; params; scope; ty; kind = bounded kind; line = d.line; safety = safe }) in
   let terms = b.terms and nodes = b.nodes in
   let cases = cases_of nodes decls in
   { edition; nodes; terms; latest = b.latest; levels = Array.init b.levels.len (fun i -> b.levels.data.%(i));

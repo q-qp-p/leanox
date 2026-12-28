@@ -29,6 +29,19 @@ def axiom_literal(name, literal):
         b'{"def":{"all":[2],"hints":"opaque","levelParams":[],"name":2,"safety":"safe","type":1,"value":2}}']
 
 
+def used_before_checked(value):
+    """def f : Type := VALUE, def g : f := fun (x : Prop) => x. The heavier
+    g is checked first, so it unfolds f before anyone has looked at f."""
+    return HEADER + [
+        b'{"in":1,"str":{"pre":0,"str":"f"}}', b'{"in":2,"str":{"pre":0,"str":"g"}}',
+        b'{"il":1,"succ":0}', b'{"ie":0,"sort":0}', b'{"ie":1,"sort":1}', b'{"ie":2,' + value + b'}',
+        b'{"const":{"name":1,"us":[]},"ie":3}'] + [
+        b'{"bvar":%d,"ie":%d}' % (i, 4 + i) for i in range(9)] + [
+        b'{"ie":13,"lam":{"binderInfo":"default","body":4,"name":0,"type":0}}',
+        b'{"def":{"all":[1],"hints":"abbrev","levelParams":[],"name":1,"safety":"safe","type":1,"value":2}}',
+        b'{"def":{"all":[2],"hints":"abbrev","levelParams":[],"name":2,"safety":"safe","type":3,"value":13}}']
+
+
 CASES = [
     ("plain name", definition(b"foo"), None),
     ("name beyond ASCII", definition("α₁𝔸".encode()), None),
@@ -38,6 +51,9 @@ CASES = [
     ("escaped surrogate in a name", definition(rb"\ud800"), ""),
     ("numeral with Nat an axiom", axiom_literal(b"Nat", b'"natVal":"5"'), "needs the inductive type Nat"),
     ("string with String an axiom", axiom_literal(b"String", b'"strVal":"a"'), "needs the inductive type String"),
+    ("loose variable met by unfolding", used_before_checked(b'"bvar":9000000'), "f: loose bound variable"),
+    ("the same, bound", used_before_checked(
+        b'"forallE":{"binderInfo":"default","body":0,"name":0,"type":0}'), None),
 ]
 
 

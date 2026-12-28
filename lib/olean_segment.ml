@@ -235,5 +235,5 @@ let entry d owner (key,ptr,internal) =
                   k = bool v 0; rules = Array.of_list (list s.ctx rule (field v 6));
                   all = consts (field v 1); major = -1 },[||]
       | _ -> fail "invalid constant kind" in
-    { id; owner; internal; safety = h.safety; params; ty; kind; all; deps = [||] }
+    { id; owner; internal; safety = h.safety; params; ty; kind = S.bounded kind; all; deps = [||] }
   end

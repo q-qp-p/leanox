@@ -1054,7 +1054,15 @@ let apply_spine w f v =
   let r = apply_from w f base (get_sp w) in
   set_sp w (base); r
 
-let const_type w n ls = eval w w.store.decls.(n).ty 0 (sub_of w n ls)
+(* A whole term of a declaration: its type, value or rule. A variable is
+   read from the frame without a test, so what has no frame must have no
+   loose variable. That cannot be left to the declaration's own check,
+   which another worker may not have begun. *)
+let eval_root w t sub =
+  if node w t 0 lsr S.range_shift <> 0 then fail "loose bound variable";
+  eval w t 0 sub
+
+let const_type w n ls = eval_root w w.store.decls.(n).ty (sub_of w n ls)
 
 (* Constructor forms of literals. *)
 let nat_ctor w v =
@@ -1190,7 +1198,7 @@ and reduce_rec w v h params indices prefix k rules major_ind =
        minor premises, then the fields, then what follows the major. *)
     let fire i field =
       let r = rules.(i) in
-      let rhs = eval w r.S.rhs 0 (sub_of w (va w h) (vb w h)) in
+      let rhs = eval_root w r.S.rhs (sub_of w (va w h) (vb w h)) in
       let n = prefix + r.fields + (stop - base - pos - 1) in
       let start = reserve w n in
       Ints.blit w.stack base w.stack start prefix;
@@ -1388,7 +1396,7 @@ and unfold w v =
         | None -> match w.store.matchers.(n) with Some m -> matcher w v n m | None -> -1 in
       let r = if r >= 0 then r else begin
         let body = match kind with S.Defn d -> d.value | S.Thm p -> proof w p | _ -> assert false in
-        let f = eval w body 0 (sub_of w n (vb w h)) in
+        let f = eval_root w body (sub_of w n (vb w h)) in
         if tag w v = vapp then apply_spine w f v else f
       end in
       Ints.set w.vals (val_width*v+unfold_memo) r; r
@@ -2282,7 +2290,7 @@ let check w ~fuel i =
   let u = ensure_sort w (infer w d.ty 0) in
   let expect v =
     closed w v;
-    if not (check_arg w v 0 (eval w d.ty 0 0)) then fail "type mismatch for %s" d.name in
+    if not (check_arg w v 0 (eval_root w d.ty 0)) then fail "type mismatch for %s" d.name in
   match d.kind with
   | S.Thm _ ->
       if not (level_is_zero w u) then fail "theorem must have type Prop";
@@ -2325,7 +2333,7 @@ let check_recursor w ~fuel i =
       start w ~fuel d;
       block_signature w d;
       ignore (ensure_sort w (infer w d.ty 0));
-      let prefix,rest = binders w (eval w d.ty 0 0) r.prefix in
+      let prefix,rest = binders w (eval_root w d.ty 0) r.prefix in
       let indices,motive = binders w rest r.indices in
       let major = whnf w (pi_dom w (ensure_pi w motive)) in
       close_all w indices;
@@ -2455,7 +2463,7 @@ let check_inductive w ~fuel ~positivity i =
   ignore (ensure_sort w (infer w d.ty 0));
   match d.kind with
   | S.Induct k ->
-      let ps,rest = binders w (eval w d.ty 0 0) k.params in
+      let ps,rest = binders w (eval_root w d.ty 0) k.params in
       let is,rest = binders w rest k.indices in
       ignore (ensure_sort w rest);
       close_all w is; close_all w ps;
@@ -2467,9 +2475,9 @@ let check_inductive w ~fuel ~positivity i =
       (match parent.kind with
        | S.Induct v when parent.line = d.line && k.params = v.params
                          && Array.mem i v.ctors && parent.params = d.params ->
-           let ps,rest = binders w (eval w d.ty 0 0) k.params in
+           let ps,rest = binders w (eval_root w d.ty 0) k.params in
            (* The parameters have the types the inductive type gives them. *)
-           let pty = ref (eval w parent.ty 0 0) in
+           let pty = ref (eval_root w parent.ty 0) in
            Array.iter (fun x -> pty := applied w !pty x) ps;
            let fs,result = binders w rest k.fields in
            if positivity then Array.iter (fun x -> strictly_positive w d.line (type_of w x)) fs;

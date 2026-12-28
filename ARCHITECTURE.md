@@ -226,6 +226,10 @@ masks.
 10. Results of `eval` and `infer` on open terms go through direct-mapped [Frame_cache](lib/frame_cache.ml)s keyed by the term's first copy and up to 13 values it reads, all compared on a hit; closed terms use [Memo_cache](lib/memo_cache.ml). Both forget on collision. Conversion results are kept exactly ([Int_table](lib/int_table.ml)).
 11. An export writes an open term again for each depth it stands at. While reading, all domains share one lock-free table ([Copies](lib/copies.ml)) that finds each term's first copy, the same term once each variable is numbered by its place among those read. Caches use the first copy, so what is learnt at one depth holds at all. In `.olean` input every term is still its own first copy.
 
+**Order of checking.** Workers take declarations in any order, so one may compute with another that has not been checked yet, or that will be refused. What it then accepts counts for nothing: one error refuses the file. Two things are needed for that. The bad declaration must be refused by its own check, whatever a worker remembers, which is why `Nbe.closed` tests lines and loose variables first. And using it must do no harm meanwhile: `Nbe.eval_root` is the one way to evaluate a declaration's own term and refuses a loose variable, which would be read from outside the frame, and `Store.bounded` limits what a block says of its size.
+
+**Numbers that fit.** Terms, values and places are kept in 32 bits. Each is bounded where it is made: `Store.numbered`, `Store.line_word`, `Ints.grow`. `tools/small-limits.sh` builds with far smaller limits, to try the code that refuses.
+
 **Trust.** Native arithmetic on literals is used only after `Primitive.check` has compared the definitions with the pinned ones, as before. Universe parameters are validated when a term is checked, and a cached check of a term that mentions universes is reused only by declarations with the same parameter list. Evaluation is only applied to terms that have been checked, and every beta step, unfolding and conversion draws from the declaration's step budget.
 
 [Kernel_nat](lib/kernel_nat.ml) applies Lean's `LEAN_NAT_MAX_SIZE`

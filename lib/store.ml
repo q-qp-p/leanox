@@ -355,6 +355,22 @@ let arena_param s a name =
       let i = Array.length s.params + next "universe names" a.aparams in
       Dynarray.add_last a.aparams name; Hashtbl.add a.param_ids name i; i
 
+(* What an inductive block says of itself is checked with the block. By
+   then a worker on another declaration may have computed with it, so
+   the counts have a bound from the start. Sums of them are small, and
+   making room for that many binders is cheap. *)
+let most_binders = 1 lsl 20
+let bounded kind =
+  let check n = if n < 0 || n > most_binders then failwith "a block with too many binders" in
+  (match kind with
+   | Induct k -> check k.params; check k.indices
+   | Ctor k -> check k.params; check k.fields
+   | Rec r ->
+       List.iter check [r.params; r.indices; r.motives; r.minors];
+       Array.iter (fun (rule : rule) -> check rule.fields) r.rules
+   | _ -> ());
+  kind
+
 (* Terms hold these numbers in 32 bits, whoever made the store. *)
 let check_numbers s =
   let check what n = if n > most then failwith ("too many " ^ what ^ " to number") in
@@ -461,8 +477,11 @@ let cases_of ?(first=[||]) (nodes : Ints.t) decls =
    its arguments? Applied to enough arguments, only the casesOn's major
    premise and the minor premise it picks need values. *)
 let matchers_of ?(first=[||]) nodes decls (cases : cases option array) =
+  (* [Nbe.matcher] evaluates the arguments on their own, in the frame of
+     the definition's lambdas: nothing in them may reach beyond it. *)
+  let closed t = nodes.%(width * t) lsr range_shift = 0 in
   continue first (fun n d -> match d.kind with
-    | Defn { value; _ } ->
+    | Defn { value; _ } when closed value ->
         let body, arity = lambdas nodes value in
         let f, args = spine nodes body in
         if kind_at nodes f <> const || op_at nodes f 1 = n then None else
