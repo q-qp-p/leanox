@@ -1,27 +1,42 @@
 # LeanOx development handoff
 
-**2026-12-27 resume · 22:50, submitted to the Arena.** Pull request
-[635](https://github.com/leanprover/lean-kernel-arena/pull/635) moves the
-entry from 5a43965 (0.3.3) to 9d00de8. The Arena merges at 00:17 and 08:17
-what has been open for an hour. Next: read its CI, then the board after
-the merge, which has the first Mathlib run. `main` is still at f1aa249
-(0.3.4 and its guide); no release was made. Uncommitted: nothing.
-Container leanox-arena on Morrobay now keeps an x86 Linux OxCaml switch
-in /w/opam (script /w/x86.sh TREE JOBS, about two minutes a build) and
-the submitted build in /w/next/cand; ask rat for a turn before using it.
+**2026-12-28 resume · 01:15, frames kernel.** Goal: among the top in the
+Lean Kernel Arena. Arena pull request 635 (9d00de8) was merged at 00:25:
+502 of 502, Mathlib 908.8 G instructions and 22.92 s (0.3.3: 1,050.7 G,
+21.63 s). The leaders among full checkers are near 170 G and 6 s. `main`
+is still f1aa249; no release was made.
 
-The Arena's CI built 9d00de8 and gave the old verdicts on the 505 files it
-ran. First to fix: 20e0751 (the evaluator) made some stress tests dearer,
-by the Arena's count: perf/magma-list-pair-n21 20.6 to 27.7 G,
-magma-list-deep-n36 18.1 to 22.6, short-circuit-and-bad 7.6 to 11.0; perf/
-as a whole 227 to 242. Locally ke has it and q2 does not. Suspects, not
-yet separated: `deep_body` hashing every beta call past a stack block, and
-the wider `copied_args`. The new reader is not the cause.
+Branch checkpoint/simp-index has the frames kernel (ea3fd45) and the
+commit with this entry. The full suites passed on ea3fd45; on the later
+commit they are started, not read yet: `chk/suites.{log,rc}` in the
+session's scratchpad. Next: cost per operation and the reader (below).
+Next Arena entry: open by 07:17 for the merge at 08:17. Morrobay: ask rat
+for a turn; /w/cg.sh in leanox-arena counts instructions by function.
 
-Open: checking is no faster than in 0.3.3, and is now over 70% of the
-instructions. Review 1's checkpoint 2 (one application, made cheap) is the
-place to go on. Checking while the file is still being read is what gave
-Orleans and PluPlu their last gains.
+## 2026-12-28 · Frames on the stack, first copies
+
+ea3fd45, then the near path of closures split from the far one. The three
+perf tests that 20e0751 made dearer are fixed in 6055bd6. All 54 perf
+files together, one worker, before the split: 293.8 to 269.1 G. Dearer:
+app-lam 0.2 to 8.1 G, let-ladder 0.2 to 1.9, discarded-argument-chain
+29.7 to 31.1. Not fixed.
+
+Against 9d00de8, 8 workers, one or two runs on a Mac with load above 100:
+
+- Mathlib 4.38 export: 1,021 to 745-751 G, 0 errors.
+- Installed Mathlib 4.38: 1,053-1,070 to 896-910 G, and no faster: in the
+  one close pair the kernel took 28.5 and 28.7 s, processor time 146 s
+  both. The larger tables probably miss the cache more; not measured.
+- Installed Lean 4.38: 128-136 to 128-142 G, no clear change in time;
+  memory 2.0 to 2.6 GB. First copies are not searched for .olean yet.
+
+The split on x86 (callgrind, first 1.5 M lines of Init): 6.95 to 6.80 G.
+
+Checked with the split in: 614 histories at 1 and 8 workers, the Arena's
+514 files with the expected verdicts, installed Lean 224,592 and 237,565
+and Mathlib 833,255 and 845,099, the export's 838,926, all 0 errors, and
+seed 7 of the 15 fuzz families, 0 differ. An earlier run of the Arena set
+found beta-ladder refused, which the closed body type fixes.
 
 ## 2026-12-27 · Read digits and plain JSON by the word
 

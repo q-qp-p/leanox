@@ -24,17 +24,17 @@ let[@inline always] app word f x =
   let a = word f 0 and b = word x 0 in
   (* The third operand caches the length of the application spine. *)
   let len = if a land 15 = S.app then word f 3 + 1 else 1 in
-  make S.app f x len (max (loose a) (loose b)) ((a lor b) land 16)
+  make S.app f x len (Int.max (loose a) (loose b)) ((a lor b) land 16)
     (support word f lor support word x)
 
 let[@inline always] binder word k dom body =
   let a = word dom 0 and b = word body 0 in
-  make k dom body 0 (max (loose a) (loose b - 1)) ((a lor b) land 16)
+  make k dom body 0 (Int.max (loose a) (loose b - 1)) ((a lor b) land 16)
     (support word dom lor S.under (support word body))
 
 let[@inline always] let_ word ty v body =
   let a = word ty 0 and b = word v 0 and c = word body 0 in
-  make S.let_ ty v body (max (loose b) (max (loose a) (loose c - 1)))
+  make S.let_ ty v body (Int.max (loose b) (Int.max (loose a) (loose c - 1)))
     ((a lor b lor c) land 16) (support word ty lor support word v lor S.under (support word body))
 
 let[@inline always] proj word s i x =

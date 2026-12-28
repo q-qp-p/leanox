@@ -295,7 +295,7 @@ let[@inline] set_term s id h x y z mask line =
 (* Children already have their latest lines. The source supplies the
    lines of constants and of what a literal of a kind stands for. *)
 let[@inline always] latest_line latest ~line ~literal k a b c =
-  let max = Stdlib.max in
+  let max = Int.max in
   if k = const then line a
   else if k = app || k = lam || k = pi then max latest.%(a) latest.%(b)
   else if k = let_ then max latest.%(a) (max latest.%(b) latest.%(c))
@@ -474,7 +474,7 @@ let empty edition =
     decode = (fun _ _ _ -> invalid_arg "Store.decode: an empty store"); checked = ignore }
 
 (* Lines are kept in 32 bits, the last for a constant with none. *)
-let[@inline] line_word line = Stdlib.min line 0x3FFFFFFF
+let[@inline] line_word line = Int.min line 0x3FFFFFFF
 (* By literal kind, the last line of the constants [names] gives it. *)
 let literal_lines names line_named =
   let line k = List.fold_left (fun l s -> Stdlib.max l (line_named s)) 0 (names k) in

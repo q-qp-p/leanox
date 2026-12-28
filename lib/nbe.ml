@@ -14,6 +14,9 @@ module S = Store
 
 let fail fmt = Printf.ksprintf failwith fmt
 
+(* On integers. Stdlib's compare any two values, by a call. *)
+let min = Int.min and max = Int.max
+
 (* Value tags. Bit 4 of the first word marks a value that mentions a
    free variable. *)
 let vsort = 0 and vnat = 1 and vbig = 2 and vstr = 3 and vlam = 4 and vpi = 5
@@ -607,71 +610,89 @@ let[@inline] var w top i = Ints.get w.stack (top - 1 - i)
 let hash_far w t top h =
   Far_reads.fold (fun h i -> roll h (var w top i)) h (far_reads w t)
 
+let holds_far w t top xs at =
+  Far_reads.for_all_from at (fun at i -> Ints.get xs at = var w top i) (far_reads w t)
+
 (* The variables of a support mask below [far], as a set to take from. *)
 let[@inline] low_set m = Int64.of_int (m land (far - 1))
 let[@inline] rest_of set = Int64.logand set (Int64.pred set)
 let[@inline] none set = Int64.equal set 0L
 
-let[@inline] hash_frame w t m top h =
+(* What the term with support [m] reads in the frame at [top]: hashed,
+   compared with a run of [xs], and copied to one. [near] says that the
+   mask is all there is. It is a constant wherever these are inlined, so
+   the usual paths carry nothing of the other case. *)
+let[@inline] hash_frame ~near w t m top h =
   let stack = w.stack and h = ref (Int64.of_int h) and set = ref (low_set m) in
   while not (none !set) do
     h := roll64 !h (Ints.get64 stack (top - 1 - ctz !set));
     set := rest_of !set
   done;
   let h = Int64.to_int !h in
-  if m land far = 0 then h else hash_far w t top h
+  if near || m land far = 0 then h else hash_far w t top h
 
-(* Compared with a run of [xs], and copied to one. *)
-let holds_far w t top xs at =
-  Far_reads.for_all_from at (fun at i -> Ints.get xs at = var w top i) (far_reads w t)
-
-let[@inline] holds w t m top xs at =
+let[@inline] holds ~near w t m top xs at =
   let stack = w.stack and set = ref (low_set m) and at = ref at in
   while not (none !set) && Ints.get xs !at = Ints.get stack (top - 1 - ctz !set) do
     set := rest_of !set; incr at
   done;
-  none !set && (m land far = 0 || holds_far w t top xs !at)
+  none !set && (near || m land far = 0 || holds_far w t top xs !at)
 
-let[@inline] save w t m top xs at =
+let[@inline] save ~near w t m top xs at =
   let stack = w.stack and set = ref (low_set m) and at = ref at in
   while not (none !set) do
     Ints.set xs !at (Ints.get stack (top - 1 - ctz !set));
     set := rest_of !set; incr at
   done;
-  if m land far <> 0 then
+  if not near && m land far <> 0 then
     Far_reads.iter_from !at (fun at i -> Ints.set xs at (var w top i)) (far_reads w t)
+
+(* Where [n] more values go in the spine pool. *)
+let room_for_values w n =
+  let start = get_nspine w in
+  if start + n > 0x7FFFFFFF then fail "too many values in one declaration";
+  if start + n > Ints.length w.spine then w.spine <- Ints.grow w.spine n 0;
+  set_nspine w (start + n);
+  start
+let any_open w start n =
+  let opened = ref false in
+  for j = start to start + n - 1 do if is_open w (Ints.get w.spine j) then opened := true done;
+  !opened
 
 (* The closure of a term in the frame at [top]. Terms that differ only
    in the numbers of their loose variables have one first copy, which
    reads the same values in the same order and stands for them all. *)
 let[@inline] copy_of w t = node w t 5
 
-let closure w kind t top sub =
-  let m = support w t in
+let rec closure w kind t top sub =
+  let m = node w t 4 in
+  if m land S.beyond = 0 then closure_of ~near:true w kind t m top sub
+  else closure_far w kind t top sub
+
+and closure_far w kind t top sub = closure_of ~near:false w kind t (wide_support w t) top sub
+
+and[@inline always] closure_of ~near w kind t m top sub =
   let c = copy_of w t in
   let tab = w.vtab and vals = w.vals and spine = w.spine in
   let mask = Ints.length tab - 1 in
-  let i = ref (mix (kind lor (c lsl 4)) sub (hash_frame w t m top 0) land mask) and found = ref (-1) in
+  let h = mix (kind lor (c lsl 4)) sub (hash_frame ~near w t m top 0) in
+  let i = ref (h land mask) and found = ref (-1) in
   while
     let id = Ints.get tab !i - 1 in
     if id < 0 then false
     else begin
       let p = val_width * id in
-      if Ints.get vals p land 15 = kind && Ints.get vals (p+1) = c && Ints.get vals (p+3) = sub
-         && holds w t m top spine (Ints.get vals (p+2))
+      if Ints.get vals (p+1) = c && Ints.get vals p land 15 = kind && Ints.get vals (p+3) = sub
+         && holds ~near w t m top spine (Ints.get vals (p+2))
       then (found := id; false)
       else (i := (!i + 1) land mask; true)
     end
   do () done;
   if !found >= 0 then !found else begin
-    let n = reads w t m and start = get_nspine w in
-    if start + n > 0x7FFFFFFF then fail "too many values in one declaration";
-    if start + n > Ints.length w.spine then w.spine <- Ints.grow w.spine n 0;
-    save w t m top w.spine start;
-    set_nspine w (start + n);
-    let opened = ref false in
-    for j = start to start + n - 1 do if is_open w (Ints.get w.spine j) then opened := true done;
-    add_value w !i kind c start sub !opened
+    let n = if near then popcount m else reads w t m in
+    let start = room_for_values w n in
+    save ~near w t m top w.spine start;
+    add_value w !i kind c start sub (any_open w start n)
   end
 
 (* The key inference results are kept under: the universe scope, for a
@@ -892,14 +913,14 @@ and eval_term w t h top sub =
       if m land S.beyond <> 0 || popcount m > Frame_cache.most then eval_large w t k top sub
       else begin
         let c = copy_of w t and cache = w.evaluated in
-        let p = Frame_cache.slot cache (hash_frame w t m top (roll (roll 0 c) sub)) in
+        let p = Frame_cache.slot cache (hash_frame ~near:true w t m top (roll (roll 0 c) sub)) in
         let slots = cache.slots in
-        if Ints.get slots p = c && Ints.get slots (p+1) = sub && holds w t m top slots (p+2)
+        if Ints.get slots p = c && Ints.get slots (p+1) = sub && holds ~near:true w t m top slots (p+2)
         then Ints.get slots (p + Frame_cache.result)
         else begin
           let r = compute w t k top sub in
           Ints.set slots p c; Ints.set slots (p+1) sub;
-          save w t m top slots (p+2);
+          save ~near:true w t m top slots (p+2);
           Ints.set slots (p + Frame_cache.result) r; r
         end
       end
@@ -1412,8 +1433,8 @@ and type_on_record w t top =
     let m = node w t 4 in
     if m land S.beyond <> 0 || popcount m > Frame_cache.most then -1 else begin
       let c = copy_of w t and slots = w.typed.slots in
-      let p = Frame_cache.slot w.typed (hash_frame w t m top (roll (roll 0 c) key)) in
-      if Ints.get slots p = c && Ints.get slots (p+1) = key && holds w t m top slots (p+2)
+      let p = Frame_cache.slot w.typed (hash_frame ~near:true w t m top (roll (roll 0 c) key)) in
+      if Ints.get slots p = c && Ints.get slots (p+1) = key && holds ~near:true w t m top slots (p+2)
       then Ints.get slots (p + Frame_cache.result) else -1
     end
   end
@@ -2022,13 +2043,13 @@ let rec infer w t top =
         end
       end else begin
         let c = copy_of w t and slots = w.typed.slots in
-        let p = Frame_cache.slot w.typed (hash_frame w t m top (roll (roll 0 c) key)) in
-        if Ints.get slots p = c && Ints.get slots (p+1) = key && holds w t m top slots (p+2)
+        let p = Frame_cache.slot w.typed (hash_frame ~near:true w t m top (roll (roll 0 c) key)) in
+        if Ints.get slots p = c && Ints.get slots (p+1) = key && holds ~near:true w t m top slots (p+2)
         then Ints.get slots (p + Frame_cache.result)
         else begin
           let r = infer_node w t k top in
           Ints.set slots p c; Ints.set slots (p+1) key;
-          save w t m top slots (p+2);
+          save ~near:true w t m top slots (p+2);
           Ints.set slots (p + Frame_cache.result) r; r
         end
       end

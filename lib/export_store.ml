@@ -235,16 +235,16 @@ let place nodes latest copies ~horizon (buf : Record.block) s =
           composite ~name:(get v "typeName") id Store.proj (-1) (get v "idx") x
       | _ -> raise Unwritable
     end;
-    names := max !names (json_int "in" xs) in
+    names := Int.max !names (json_int "in" xs) in
   let rec loop i =
     if i < buf.length then begin
       let #(r,next) = Record.next buf ~scratch:s.scratch i in
       (match r with
        | Application (id,f,x) -> composite id Store.app f x 0
        | Binder {id; kind; name; ty; body} ->
-           if name > !names then s.need <- max s.need name;
+           if name > !names then s.need <- Int.max s.need name;
            composite id (match kind with Lambda -> Store.lam | Forall _ -> Store.pi) ty body 0
-       | Name_string {id; _} | Name_number {id; _} -> names := max !names id; pass r
+       | Name_string {id; _} | Name_number {id; _} -> names := Int.max !names id; pass r
        | Constant {id; levels; _} ->
            pass r;
            leaf id (leaf_header (Store_node.const (-1) (if levels = [] then 0 else 1))) (-1)
