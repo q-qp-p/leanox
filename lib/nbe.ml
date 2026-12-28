@@ -918,6 +918,9 @@ and captured w room depth var env term sub =
       && alike w room (va w v) (vb w v) (vc w v) term 0 sub 0
   end
 
+(* The stack slots in use from which beta calls are tracked, see deep_body. *)
+let deep = 1 lsl 14
+
 let rec eval w t env sub =
   let h = node w t 0 in
   let k = h land 15 in
@@ -1009,16 +1012,19 @@ and apply_from w f first stop =
     let sub = vc w f in
     let body = ref (node w (va w f) 2) and i = ref (first + 1) in
     while !i < stop && node w !body 0 land 15 = S.lam do body := node w !body 2; incr i done;
-    let r = if first < block then eval_body w !body (vb w f) first !i sub
+    let r = if first < deep then eval_body w !body (vb w f) first !i sub
       else deep_body w !body (vb w f) first !i sub in
     apply_from w r !i stop
   end
 
-(* After the argument stack spans a block, give a beta call the same
+(* Once the argument stack is [deep], give a beta call the same
    exact key as eval. Encountering that key while the call is still
    open means a cycle, even if its stack slots have moved. This can
    happen in a declaration using an earlier, rejected inductive type.
-   The threshold only starts tracking calls. It never limits a reduction. *)
+   The threshold only starts tracking calls. It never limits a reduction.
+   A cycle passes any threshold, long before the native stack is used up;
+   tracking from the first block on cost ordinary deep proofs a third of
+   their time. *)
 and deep_body w t env first stop sub =
   let env = bind w env t first stop in
   let key = t,env,sub in

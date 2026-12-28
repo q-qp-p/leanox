@@ -17,7 +17,7 @@ let store =
   let self = mk (Lam (u,app x x)) in
   let d name line ty = signature ~name ~line ~params:[] ty in
   Store.of_env (of_list ~last_id:a.next [
-    d "finite" 1 (nest (2 * Nbe.block) prop);
+    d "finite" 1 (nest (2 * Nbe.deep) prop);
     d "cycle" 2 (app self self)])
 
 let decl name = store.decls.(Hashtbl.find store.ids name)
