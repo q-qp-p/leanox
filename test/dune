@@ -209,6 +209,11 @@
 
 (rule
  (alias runtest)
+ (deps marker_names.py)
+ (action (run python3 %{dep:block_claims.py} %{bin:leanox})))
+
+(rule
+ (alias runtest)
  (action (run python3 %{dep:layout5.py} %{bin:leanox} %{dep:data/Layout5.olean})))
 
 (rule
