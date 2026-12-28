@@ -7,14 +7,16 @@ checkpoint/simp-index has the frames kernel and the repairs below. Next
 Arena entry: 00:17 at the earliest, only when every check has passed on
 the exact commit. To do on it: the suites, 614 histories, Arena files, 15
 fuzz families, Mathlib export and .olean, race runs of bad files with 2, 4
-and 8 workers. None of these has been completed since ab879a6.
+and 8 workers. How far that is: next paragraph.
 
 ff5fd47 (later commits change only notes) has passed, on Morrobay: 513
 Arena files and init-prelude, Mathlib, 614 histories, the fuzz families,
 PluPlu's numerals.py, and 36,000 runs of six bad files with 2, 4 and 8
 workers, all refused. In the suites only ir_plugin and ir_eval fail; both
 fail alike on 9d00de8, where they run stock Lean on Linux. To mend, not
-urgent. Not yet run on it: installed .olean libraries, small-limits.sh.
+urgent. Lean's installed library passes for 4.37.0 and 4.38.0-rc1. Two
+builds with tiny limits (small-limits.sh) accept none of 506 Arena files
+that the usual one refuses. Not run on it: the installed Mathlib.
 Logs: ~/.cache/leanox-check/ff5fd47 on the Mac.
 
 Next: at 15:20 turn3.sh on Morrobay times ff5fd47 against 9d00de8 on
