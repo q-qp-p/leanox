@@ -112,14 +112,14 @@ type placed = {
   mutable sealed : Bytes.t;    (* per expression of the block: sealed by the worker *)
   mutable records : int;
   mutable first : int;         (* the block's first expression id, or -1 *)
+  mutable limit : int;          (* exclusive end of this worker's range *)
   mutable exprs : int;
   mutable need : int;          (* the largest binder name not defined earlier in the block *)
-  mutable regular : bool;
 }
 
 let placed () = { scratch = Buffer.create 256; passed = Dynarray.create ();
                   deferred = Dynarray.create (); sealed = Bytes.create 1024; records = 0;
-                  first = -1; exprs = 0; need = 0; regular = true }
+                  first = -1; limit = 0; exprs = 0; need = 0 }
 
 let json_int key xs = match List.assoc_opt key xs with Some (`Int i) -> i | _ -> -1
 let json_id key = function
@@ -147,36 +147,65 @@ let leaf_header (n : Store_node.t) = n.#kind lor n.#flags
    batch meanwhile; a worker never reads those. *)
 type horizon = { mutable below : int; mutable recent : Bytes.t; mutable above : int }
 
+(* Claim disjoint ranges before touching shared storage. Probe only as
+   far as the first expression in each block, using the same grammar as
+   placement. The last nonempty block may grow to capacity. At the join
+   we check exact counts before allowing another batch to start. *)
+let partition horizon n block =
+  let rec first buf scratch pos =
+    if pos >= buf.Record.length then -1 else
+    let #(r,next) = Record.next buf ~scratch pos in
+    match r with
+    | Application (id,_,_) | Binder {id; _} | Constant {id; _} -> id
+    | _ ->
+        let id = json_id "ie" r in
+        if id >= 0 then id else first buf scratch next in
+  let limit = ref Store.max_terms in
+  for i = n - 1 downto 0 do
+    let buf,s = block i in
+    s.first <- first buf s.scratch 0;
+    s.limit <- !limit;
+    if s.first >= 0 then begin
+      if s.first < horizon.above || s.first >= !limit then raise Unwritable;
+      limit := s.first
+    end
+  done
+
 let place nodes latest ~horizon (buf : Record.block) s =
-  s.records <- 0; s.first <- -1; s.exprs <- 0; s.need <- 0; s.regular <- true;
+  s.records <- 0; s.exprs <- 0; s.need <- 0;
   let word = Store.op_at nodes and names = ref 0 in
   let below = horizon.below and recent = horizon.recent and above = horizon.above in
   let expression id =
-    if s.first < 0 then s.first <- id;
-    if id <> s.first + s.exprs || id >= Store.max_terms then s.regular <- false;
+    if id <> s.first + s.exprs || id >= s.limit then raise Unwritable;
     if s.exprs = Bytes.length s.sealed then
       s.sealed <- Bytes.extend s.sealed 0 (Bytes.length s.sealed);
     s.exprs <- s.exprs + 1 in
-  let mark id done_ = Bytes.unsafe_set s.sealed (s.exprs - 1) (if done_ then '\001' else '\000');
-    ignore id in
+  let mark done_ = Bytes.unsafe_set s.sealed (s.exprs - 1) (if done_ then '\001' else '\000') in
   let is_sealed c =
     c < below
     || (c < above && Bytes.get recent (c - below) = '\001')
     || (c >= s.first && Bytes.get s.sealed (c - s.first) = '\001') in
   let leaf id h x =
     expression id;
-    if s.regular then Store.write_term nodes latest id h x 0 0
+    Store.write_term nodes latest id h x 0 0
         (if h land 15 = Store.bound then Store.bound_support x else 0) 0;
-    mark id true in
-  let composite id k x y z children =
+    mark true in
+  let composite id k x y z =
     expression id;
-    if List.exists (fun c -> c < 0 || c >= id) children then s.regular <- false;
-    if s.regular then begin
-      let p = Store.width * id in
-      Ints.set nodes p k; Ints.set nodes (p+1) x; Ints.set nodes (p+2) y; Ints.set nodes (p+3) z;
-      if List.for_all is_sealed children then (seal word nodes latest id; mark id true)
-      else (Dynarray.add_last s.deferred id; mark id false)
-    end else mark id false in
+    (* Validate every child even if another one is still unsealed. *)
+    let child c =
+      if c < 0 || c >= id then raise Unwritable;
+      is_sealed c in
+    let ready =
+      if k = Store.proj then child z
+      else begin
+        let a = child x and b = child y in
+        (k <> Store.let_ || child z) && a && b
+      end in
+    let p = Store.width * id in
+    Ints.set nodes p k; Ints.set nodes (p+1) x; Ints.set nodes (p+2) y; Ints.set nodes (p+3) z;
+    if ready then seal word nodes latest id else Dynarray.add_last s.deferred id;
+    mark ready in
   let pass r = Dynarray.add_last s.passed (s.records, s.exprs, r) in
   let json xs =
     let id = json_int "ie" xs in
@@ -192,26 +221,26 @@ let place nodes latest ~horizon (buf : Record.block) s =
           let us = match List.assoc_opt "us" ys with Some (`List []) -> 0 | _ -> 1 in
           leaf id (leaf_header (Store_node.const (-1) us)) (-1)
       | Some ("app", v) -> let f = get v "fn" and a = get v "arg" in
-          composite id Store.app f a 0 [f; a]
+          composite id Store.app f a 0
       | Some (("lam" | "forallE") as k, v) ->
           let ty = get v "type" and body = get v "body" in
-          composite id (if k = "lam" then Store.lam else Store.pi) ty body 0 [ty; body]
+          composite id (if k = "lam" then Store.lam else Store.pi) ty body 0
       | Some ("letE", v) ->
           let ty = get v "type" and value = get v "value" and body = get v "body" in
-          composite id Store.let_ ty value body [ty; value; body]
+          composite id Store.let_ ty value body
       | Some ("proj", v) -> let x = get v "struct" in
-          composite id Store.proj (-1) (get v "idx") x [x]
-      | _ -> expression id; s.regular <- false; mark id false
+          composite id Store.proj (-1) (get v "idx") x
+      | _ -> raise Unwritable
     end;
     names := max !names (json_int "in" xs) in
   let rec loop i =
     if i < buf.length then begin
       let #(r,next) = Record.next buf ~scratch:s.scratch i in
       (match r with
-       | Application (id,f,x) -> composite id Store.app f x 0 [f; x]
+       | Application (id,f,x) -> composite id Store.app f x 0
        | Binder {id; kind; name; ty; body} ->
            if name > !names then s.need <- max s.need name;
-           composite id (match kind with Lambda -> Store.lam | Forall _ -> Store.pi) ty body 0 [ty; body]
+           composite id (match kind with Lambda -> Store.lam | Forall _ -> Store.pi) ty body 0
        | Name_string {id; _} | Name_number {id; _} -> names := max !names id; pass r
        | Constant {id; levels; _} ->
            pass r;
@@ -338,7 +367,7 @@ let one_pass ~jobs fill =
   let unsealed = ref [: :] in
   let seal_rest () = timed t_seal @@ fun () ->
     Iarray.iter (fun s ->
-      if s.regular then Dynarray.iter (seal word nodes latest) s.deferred;
+      Dynarray.iter (seal word nodes latest) s.deferred;
       Dynarray.clear s.deferred) !unsealed;
     unsealed := [: :] in
   (* Right after a batch, before the next: everything before it is
@@ -349,7 +378,8 @@ let one_pass ~jobs fill =
     let count = Iarray.fold_left (fun n s -> n + s.exprs) 0 batch in
     let recent = Bytes.make count '\000' in
     ignore (Iarray.fold_left (fun at s ->
-      if s.regular && at + s.exprs <= count then Bytes.blit s.sealed 0 recent at s.exprs;
+      if s.exprs > 0 && s.first <> below + at then raise Unwritable;
+      Bytes.blit s.sealed 0 recent at s.exprs;
       at + s.exprs) 0 batch);
     horizon.below <- below; horizon.recent <- recent; horizon.above <- below + count in
   (* Names and constants, checked as [Reader.decode] checks them. *)
@@ -364,7 +394,7 @@ let one_pass ~jobs fill =
     exprs.add id (id + 1);
     Dynarray.add_last by_id (id,name) in
   let consume emit s = timed t_consume @@ fun () ->
-    if not s.regular || (s.exprs > 0 && s.first <> !defined) || s.need >= Names.length names then
+    if s.need >= Names.length names then
       raise Unwritable;
     let base = !defined and start = !line in
     Dynarray.iter (fun (i,before,r) ->
@@ -385,7 +415,7 @@ let one_pass ~jobs fill =
     defined := base + s.exprs;
     line := start + s.records in
   let iter emit =
-    Record_stream.pipeline ~joined ~aside:seal_rest ~jobs fill ~state:placed
+    Record_stream.pipeline ~prepare:(partition horizon) ~joined ~aside:seal_rest ~jobs fill ~state:placed
       ~decode:(place nodes latest ~horizon) ~consume:(consume emit);
     seal_rest () in
   let declare ~name ~params ~line ty kind =

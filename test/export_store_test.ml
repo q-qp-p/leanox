@@ -83,3 +83,44 @@ let () =
       (fun path -> match Export_store.file ~jobs path with
         | exception Failure s when s = "duplicate declaration A" -> ()
         | _ -> failwith "duplicate declaration not diagnosed")) [1;8]
+
+(* Pad records to block boundaries. The direct path retains unused rows.
+   Swap ids or repeat row zero, once in the same batch and once in
+   the next. Vary field order so the boundary probe must use JSON. *)
+let () =
+  let run jobs change =
+    temporary (fun oc ->
+      for i = 0 to 65 do
+        let id = match change with
+          | `Swap j when i = j -> i + 1
+          | `Swap j when i = j + 1 -> i - 1
+          | `Repeat j when i = j -> 0
+          | _ -> i in
+        let row = if i mod 2 = 0 then Printf.sprintf {|{"sort":0,"ie":%d}|} id
+                  else Printf.sprintf {|{"ie":%d,"sort":0}|} id in
+        (* Increasing first ids can still leave two owners for id 1. *)
+        let row = if change = `Overlap && i = 0 then row ^ "\n" ^ {|{"ie":1,"sort":0}|}
+                  else row in
+        output_string oc row;
+        output_string oc (String.make (Record_stream.block_size - String.length row - 1) ' ');
+        output_char oc '\n'
+      done;
+      output_string oc {|{"in":1,"str":{"pre":0,"str":"A"}}
+{"axiom":{"name":1,"type":0,"levelParams":[]}}|}) (fun path ->
+        let load direct =
+          match Export_store.file ~direct ~jobs path with
+          | input -> Ok (Export_store.store input).terms
+          | exception Failure message -> Error message in
+        let actual = load true in
+        match change with
+        | `Ordered -> assert (actual = Ok 66)
+        | `Swap _ -> assert (actual = load false && actual = Ok 1)
+        | `Repeat _ | `Overlap ->
+            let id = if change = `Overlap then 1 else 0 in
+            let suffix = Printf.sprintf "duplicate expression id %d" id in
+            assert (actual = load false);
+            match actual with
+            | Error s when String.ends_with ~suffix s -> ()
+            | _ -> failwith "duplicate expression not diagnosed") in
+  List.iter (fun jobs ->
+    List.iter (run jobs) [`Overlap; `Repeat 1; `Repeat 64; `Swap 1; `Swap 63; `Ordered]) [1;2;8]

@@ -56,7 +56,7 @@ let decode (buf : Record.block) (scratch,records) =
    starts. [aside] runs once beside the decoding of each batch, on
    whichever domain takes the batch's first block, so beside the
    consuming of the batch before as well. *)
-let pipeline ?(joined=ignore) ?(aside=ignore) ~jobs fill ~state ~decode ~consume =
+let pipeline ?prepare ?(joined=ignore) ?(aside=ignore) ~jobs fill ~state ~decode ~consume =
   let size = 64 in
   let buffers () = Array.init size (fun _ -> lazy (Bytes.create (2 * block_size))) in
   let input = [| buffers (); buffers () |]
@@ -75,6 +75,8 @@ let pipeline ?(joined=ignore) ?(aside=ignore) ~jobs fill ~state ~decode ~consume
     let flush () = Iarray.iter consume !pending; pending := [: :] in
     let rec loop set n active spare =
       if n = 0 then flush () else begin
+        Option.iter (fun prepare ->
+          prepare n (fun i -> blocks.(set).(i), Lazy.force active.(i))) prepare;
         let ahead = ref (-1) in
         let prepare () = flush (); ahead := read (1 - set) in
         let pool k work = dispatch k ~main:(fun () -> prepare (); work ()) work in

@@ -1,17 +1,41 @@
 # LeanOx development handoff
 
-**2026-12-27 resume · Recursive calls.** Logs in `/tmp/leanox-astra.0fAz9v/`.
-Baseline d5f3ab4 plus the recursive head fix is fixed2. Reader changes
-still in the worktree. Shell 96081 builds fast2 and runs bench2.sh
-(progress, init8.log, init1.log, legacy.log, math8.log and *.math.stats).
-Cancelled the waiting measure.sh wrapper, 65554. Shell 64943 passed
-tests but found the regression in final-oracle.log. Shell 96978 waits
-for that suite to finish then reruns tests2.log and oracle2.log. Check
-result for exit codes. Verify processes before restarting. The original
-fast passed both replays (fast-hist.log and fast-arena.log), including
-all 502 scored answers. Retry fuzz serially after stopping 68536 during
-arithmetic for memory pressure. The numbers and fast_kernel_queries
-coverage questions remain open. No submission.
+**2026-12-27 resume · Reader verified.** The reader checkpoint is
+the current candidate. Corrected baseline c16463f. No live jobs or
+uncommitted experiments. Logs and binaries in `/tmp/leanox-astra.0fAz9v/`.
+Next run the remaining seed 1 families with
+`python3 -B tools/kernel_fuzz.py --seed 1 --cases 2000 _build/default/bin/main.exe equations inductive long proofs shapes variables`.
+The unrecorded numbers family and fast_kernel_queries normal form
+difference remain open. Repeat seven paired Mathlib runs on isolated
+Linux cores before submission. No release or Arena update.
+
+## 2026-12-27 · Disjoint reader ranges and fixed-arity placement
+
+The first fuzz run stopped for memory pressure (fuzz.log). The serial
+retry with slean 5c16663855, seed 1, cases 2000, matched 12,000
+arithmetic and 2,583 rare verdicts at both worker counts (fuzz2.log).
+Rare skipped 114 unloadable, 209 refused and 18 over the generator
+limit. No skipped arithmetic cases.
+
+On the release build (OxCaml 5.4.0+ox) both dune runtest and @oracle
+passed (tests2.log, oracle2.log). Repeated runtest with expanded
+overlap cases (overlap2.log, tests3.log). The initial oracle failure
+in final-oracle.log is fixed. The workspace executable SHA-256
+`c610cbc1bf67612b1d1648a74213c641ccc37b96edfc1a121c1cb1d48b4fa8ac`
+matches 614 histories including first failures at 1 and 8 workers
+(tree-hist.log) and all 502 scored verdicts (268 accept, 234 reject)
+plus 12 either (tree-arena.log). The anonymous Quot case still reports
+stack exhaustion on bad after two negative occurrence errors.
+Reproduce with the two replay commands in ASTRA-REVIEW1.md.
+
+[Measurements](bench/astra1/reader.txt) from bench2.sh and repeat8.log.
+The comparison builds used the same release compiler in a separate
+tree. Source under lib/ matches the workspace for fast2. Fixed2 has
+the conversion and recursion fixes without the reader. The reader
+prevents overlapping writes and reduces work. Median paired Mathlib
+instructions 0.931, elapsed 0.984. Recheck on quiet Linux before
+submission. See FASTER.md for the discarded application trial
+(spine-init.log and spine-one.log) and the noisy Init repeat.
 
 ## 2026-12-27 · Keep unsafe recursive calls finite
 

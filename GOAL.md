@@ -146,10 +146,13 @@ and 23rd by instructions.
 build matched all 502 scored answers, but on the BLean book's examples
 it accepted 15 files stock Lean 4.37 rejects and reported a different
 first failure on 23 more. The legacy conversion repair now agrees on both
-books at 1 and 8 workers. Next measure application construction in the evaluator
-and direct decoding into disjoint ranges of the frozen store. Compare
-each improvement on the same Mathlib export, including instruction cost
-and eight-worker elapsed time. The Arena entry stays at 0.3.3 for now.
+books at 1 and 8 workers, including all first failures. Dropped the
+application hashing experiment. Disjoint row ranges and fixed-arity
+decoding cut median paired instructions 6.9% on Mathlib at eight
+workers against the repaired baseline. Elapsed ratios varied from
+0.824 to 1.330 on a busy Mac. Next repeat the [comparison](bench/astra1/reader.txt)
+on isolated Linux cores before deciding whether to submit. The Arena
+entry stays at 0.3.3 for now.
 
 ## Strategy for the front end (decided 2026-12-14)
 

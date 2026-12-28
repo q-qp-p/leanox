@@ -144,3 +144,20 @@ let () =
     if Record.decode line <> expected then failwith "incorrect JSON fallback")
     [app "01"; app "-1"; app "12345678901234567"; app "1.2"; app "0" ^ " ";
      app "0" ^ "x"; app "0" ^ app "1"]
+
+(* Overlapping native-word comparisons must inspect every literal byte,
+   and must never see leftover bytes beyond the live end of a block. *)
+let () =
+  let line = {|{"app":{"arg":120,"fn":39},"ie":121}|} in
+  assert (Record.decode line = Record.Application (121,39,120));
+  let scratch = Buffer.create 128 in
+  let fallback data length =
+    let #(r,_) = Record.next Record.{data;length} ~scratch 0 in
+    match r with Json _ | Invalid _ -> () | _ -> failwith "accepted a broken literal" in
+  String.iteri (fun i c ->
+    let data = Bytes.of_string line in
+    fallback data i;
+    if c < '0' || c > '9' then begin
+      Bytes.set data i '?';
+      fallback data (Bytes.length data)
+    end) line

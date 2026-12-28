@@ -8021,3 +8021,56 @@ the run loads everything and the cache is written again.
 Proof blocks no longer store `latest`, which an edit could make wrong:
 it is computed as terms are placed. The Mathlib file goes from 3.58 to
 3.24 GB and a warm full check from 782.6B to 785.8B instructions (+0.4%).
+
+## Arena review 1 · Application construction
+
+A trial fused the traversal for building an application with the
+traversal for hashing it. On the verified Init export at eight workers
+(five interleaved pairs), minimum/median seconds were 1.3514/1.4099
+against 1.3290/1.4162. Median paired candidate/control ratios were
+0.999 for time and 0.992 for instructions. At one worker (three pairs)
+the figures were 7.5875/9.2172 against 7.0788/8.8437, ratios 1.069
+and 0.978. Dropped the change. Fewer instructions here did little
+for the many-worker run and every one-worker pair took longer.
+
+## Arena review 1 · Parallel export reader
+
+The reader now proves its workers have disjoint ranges before they
+write. A backwards scan of block starts gives each worker a limit.
+The cursor enforces it even if the next block starts inside this one.
+This uses the same parser as the worker. The next batch cannot touch
+this batch until the join confirms all counts. No atomic operation per
+term or per-row ownership bitmap. See [the invariants](ARCHITECTURE.md)
+and [boundary cases](test/export_store_test.ml).
+
+PluPlu's `23256c7` claims rows in groups. Its duplicate-id cases and
+BLean's reordered sort keys informed the tests. LeanOx also compares
+fixed grammar strings by words and checks each constructor's children
+without allocating a temporary list. BLean's `de1f9ee` goes further
+by tracking the text of the next id for a reported 0.7% saving. Keep
+one checked decimal decoder here. Following Orleans K2, keep one
+representation through checking, with closures and levels in the
+worker session. Reusing expected types as inferred types would risk
+retaining out-of-scope variables. The reader never makes that decision.
+
+[Interleaved measurements](bench/astra1/reader.txt) on an M1 Max compare
+with c16463f, which already includes the conversion repair. On the
+838,926-declaration Mathlib export, eight workers used 6.9% fewer
+instructions in the median pair. Median load time fell
+from 22.85 to 13.24 s. End-to-end paired ratios were 0.984, 0.824 and
+1.330. Median peak RSS fell from 5,446 to 5,284 MB. The machine was
+busy with other builds and tests. Repeat on an isolated eight-core
+Linux host before publishing any speed claim.
+
+Separate stats runs reported 239 M vs 354 M minor words after loading
+and 38 M vs 39 M promoted. There were 113,031,998 terms in both.
+The comparison on Lean.ndjson includes the 4.37 conversion changes
+as well, with 0.962 median paired instructions relative to ca2f12c.
+
+On Init with eight workers the first three pairs all took longer
+(median paired time 1.070). The seven-pair repeat won four rounds
+(median 0.989) and used fewer instructions in all seven (median
+0.923). At one worker all three instruction ratios were 0.914 and
+the median time ratio was 0.765. The initial elapsed loss did not
+repeat consistently. Keep the change for disjoint ownership and
+lower work per export. The elapsed-time goal remains open.

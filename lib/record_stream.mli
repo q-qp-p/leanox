@@ -13,10 +13,14 @@ val iter : jobs:int -> t -> (int -> Record.t -> unit) -> unit
 
 (** Decode blocks in parallel, each into a state of its own made by
     [state], and consume the states on the caller's domain in source
-    order. While a batch is consumed, workers decode the next batch
+    order. [prepare] may assign output ranges before dispatch using the
+    block count and the block and state at each index. While a batch
+    is consumed, workers decode the next batch
     into the other set of states. [joined] sees each decoded batch, in
     order, before the next batch starts. [aside] runs once on some
     domain beside the decoding of each batch, and so beside the
     consuming of the batch before it. *)
-val pipeline : ?joined:('s iarray -> unit) -> ?aside:(unit -> unit) -> jobs:int -> t -> state:(unit -> 's) -> decode:(Record.block -> 's -> 's)
+val pipeline :
+  ?prepare:(int -> (int -> Record.block * 's) -> unit) ->
+  ?joined:('s iarray -> unit) -> ?aside:(unit -> unit) -> jobs:int -> t -> state:(unit -> 's) -> decode:(Record.block -> 's -> 's)
   -> consume:('s -> unit) -> unit

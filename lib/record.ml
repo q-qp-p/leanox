@@ -37,12 +37,23 @@ let rec digits s start i acc =
 
 let number s start = digits s start start 0
 
-let after s pos pattern =
+(* Fixed grammar literals. Compare both ends in native words, allowing
+   overlap so no read crosses either end. The lengths are static. *)
+let[@inline always] after s pos pattern =
   let n = String.length pattern in
   if pos + n > s.length then raise_notrace Fallback;
-  for i = 0 to n-1 do
-    if Bytes.unsafe_get s.data (pos+i) <> String.unsafe_get pattern i then raise_notrace Fallback
-  done;
+  let word i = Bytes.get_int64_ne s.data (pos+i) = String.get_int64_ne pattern i in
+  let half i = Bytes.get_int32_ne s.data (pos+i) = String.get_int32_ne pattern i in
+  let same =
+    if n >= 8 && n <= 16 then word 0 && word (n-8)
+    else if n >= 4 && n < 8 then half 0 && half (n-4)
+    else begin
+      for i = 0 to n-1 do
+        if Bytes.unsafe_get s.data (pos+i) <> String.unsafe_get pattern i then raise_notrace Fallback
+      done;
+      true
+    end in
+  if not same then raise_notrace Fallback;
   pos + n
 
 (* Both binder forms have the same fields. Only a plain alphabetic

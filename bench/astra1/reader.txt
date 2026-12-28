@@ -1,0 +1,64 @@
+LeanOx Arena review 1, 2026-12-27, busy M1 Max, 5.4.0+ox release
+tools/ab.sh INPUT PAIRS A B JOBS, direct NDJSON with warm-up
+A = new reader on c16463f (fast2)
+B = c16463f (fixed2) except Lean.ndjson where B = ca2f12c (baseline)
+This Lean export comparison includes the cost of the conversion change.
+Executable SHA-256
+fast2 21abd82426ca54553b4fdf1bef4caba8d4f04a6466403a02f86e95d06c2e73c3
+fixed2 3143ea9df78ac5248b5f6603300187eff47694b1d4582eed20f07aa412e216ed
+baseline cf7414adbaadbb963de178ad8245b4b5ca60c872c2ae2837fe51073dc1b9dd6a
+
+../blastra/build/sprint25/verified/init.ndjson 8 workers, 3 pairs, direct
+minimum/median    total s, load s, kernel s, cycles G, instructions G, peak MB
+A 2.4300/2.5990 0.8793/0.8933 1.5367/1.7197 19.2397/19.3687 55.2176/56.0214 573.3908/579.9608
+B 2.2363/2.4295 0.7297/0.8571 1.5066/1.5724 19.1238/19.3943 59.3930/60.5959 570.9660/594.0838
+total A/B by round 1.017 1.070 1.087 median 1.070
+instructions A/B by round 0.911 0.908 0.978 median 0.911
+
+../blastra/build/sprint25/verified/init.ndjson 1 workers, 3 pairs, direct
+minimum/median    total s, load s, kernel s, cycles G, instructions G, peak MB
+A 6.7505/7.2635 1.4816/1.5076 5.2277/5.7559 16.9247/17.4586 51.4517/51.4798 381.3212/384.5816
+B 8.3286/8.8263 1.8206/2.2795 5.7277/6.0492 18.3894/18.4702 56.3009/56.3131 383.7952/384.7291
+total A/B by round 0.765 0.650 1.055 median 0.765
+instructions A/B by round 0.914 0.914 0.914 median 0.914
+
+Lean.ndjson 8 workers, 3 pairs, direct
+minimum/median    total s, load s, kernel s, cycles G, instructions G, peak MB
+A 5.6223/9.1664 1.9525/3.5587 3.6698/5.6076 40.8912/42.2219 116.3743/117.8132 973.5209/998.4901
+B 8.7473/9.9163 2.5105/3.3211 6.2368/6.5458 41.2626/41.3858 120.0437/120.9195 958.8408/968.6057
+total A/B by round 0.643 0.723 1.086 median 0.723
+instructions A/B by round 0.981 0.912 0.962 median 0.962
+
+Mathlib-4.38.ndjson 8 workers, 3 pairs, direct
+minimum/median    total s, load s, kernel s, cycles G, instructions G, peak MB
+A 63.5393/70.6445 11.0554/13.2404 50.2990/50.8877 419.7725/420.0422 1086.3219/1089.7894 5155.9629/5284.2004
+B 53.1317/75.9779 15.5105/22.8526 37.6213/49.1977 416.6988/424.8343 1163.9681/1166.8680 4959.3385/5445.5665
+total A/B by round 0.984 0.824 1.330 median 0.984
+instructions A/B by round 0.931 0.940 0.931 median 0.931
+
+../blastra/build/sprint25/verified/init.ndjson 8 workers, 7 pairs, direct
+minimum/median    total s, load s, kernel s, cycles G, instructions G, peak MB
+A 1.8258/1.9385 0.6913/0.7732 1.1346/1.1653 17.7714/18.2217 55.0768/55.6687 561.0537/582.3529
+B 1.8307/1.9817 0.7005/0.7589 1.1156/1.1984 18.1114/18.5510 59.5750/60.4569 568.7869/579.5348
+total A/B by round 1.097 0.989 1.087 0.983 0.971 0.969 1.015 median 0.989
+instructions A/B by round 0.821 0.908 0.961 0.923 0.937 0.965 0.907 median 0.923
+
+Mathlib-4.38.ndjson 8 workers LEANOX_STATS=1 fast2
+one pass: read 18.37 fixups 0.70 latest lines and finish 1.69 (seals 3.76, consume 8.30)
+  after load: minor collections 307, major 21, minor words 239M, promoted 38M
+  primitives 0.010s
+838926 declarations, 0 errors, 4 axioms, 7579 inductives/quotients
+load 20.7612s  kernel 51.7453s  total 72.5064s  max domains 8
+  minor collections 747, major 34, minor words 356M, promoted 47M
+  store terms 113031998, arena term ids claimed 0
+  peak heap 1277 MB, terms up to id 113031998: 2713 MB
+
+Mathlib-4.38.ndjson 8 workers LEANOX_STATS=1 fixed2
+one pass: read 24.84 fixups 1.24 latest lines and finish 3.48 (seals 4.21, consume 13.41)
+  after load: minor collections 473, major 23, minor words 354M, promoted 39M
+  primitives 0.007s
+838926 declarations, 0 errors, 4 axioms, 7579 inductives/quotients
+load 29.5652s  kernel 49.7787s  total 79.3439s  max domains 8
+  minor collections 938, major 37, minor words 477M, promoted 47M
+  store terms 113031998, arena term ids claimed 0
+  peak heap 1340 MB, terms up to id 113031998: 2713 MB

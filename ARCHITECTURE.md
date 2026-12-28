@@ -31,7 +31,9 @@ The design follows slean's separate term store, checker, build scheduling and re
    each targeting 64 KiB and finishing the last record even on a short
    read. Workers treat the bytes as read-only until the batch joins.
    [Record](lib/record.ml) parses canonical applications and binders
-   in place. The grammar cannot consume a newline. Each closing brace
+   in place. Short fixed literals use two overlapping native reads,
+   both inside the live block and together covering every byte.
+   The grammar cannot consume a newline. Each closing brace
    must end the record or the worker finds the entire line and passes
    it to JSON. Workers retain no borrowed slices into reused buffers.
    On the graph path [Reader](lib/reader.ml) resolves the previous batch in file order
@@ -119,15 +121,24 @@ before a declaration reaches it (an out-of-range operand) hands the
 file back to the graph reader below, so an invalid term no declaration
 reaches still never fails a file. `LEANOX_DIRECT=0` forces the graph.
 
-The pass has three parts that run together
-([Record_stream.pipeline](lib/record_stream.ml)). Workers parse a
-batch of blocks and write each expression at its id, deriving a
-composite's header (sealing it) when its children are already sealed.
-The coordinator consumes the batch before in file order: names,
-levels, constants and declarations, and a check that each term a
-worker wrote is the one the records define. One domain seals what that
-earlier batch's workers had to leave, in order. By the time a batch
-starts, everything two batches back is sealed.
+Before dispatch [Export_store.partition](lib/export_store.ml)
+reads the first expression id in each block with the same grammar
+as the workers. Scanning the boundaries backwards gives each block
+an exclusive upper limit. Starts must increase and stay past the
+preceding batch. The last block may write up to the store capacity.
+Each write has to match the next consecutive id inside that range.
+The join checks exact counts and continuity before any later batch
+uses those ids. Irregular input takes the ordinary graph path.
+
+[Record_stream.pipeline](lib/record_stream.ml) overlaps three tasks.
+Workers place expressions and seal a composite's header when all
+its children are sealed. They validate every child even if the first
+is unsealed. Meanwhile the coordinator consumes names, levels,
+constants and declarations of the previous batch in file order, and
+one domain seals the headers left over from that batch. A worker
+can read previously sealed children from its own block, the previous
+batch's sealed subset and all earlier batches. The kernel sees the
+store only after final sealing, resolution and visibility checks.
 
 **Frozen terms.** [Store_pack](lib/store_pack.ml) visits the terms
 reachable from declarations, children first. It writes them directly
