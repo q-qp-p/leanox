@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 08:00, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 09:00, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
@@ -13,23 +13,24 @@ Not on the board, in this order on checkpoint/simp-index:
 - c746519, near slots and seals by every worker. Checked in full.
 - 9f8afbf, reading without an object for each record. Checked in full.
 - f14843e, closed values by substitution, memset. Checked in full.
-- 7c622ee, shared substitutions. Its full checks run in leanox-arena: tree
-  /w/next/ps3, logs /w/next/log-ps3. Only the race and small-limit parts
-  were still to come at 07:50.
+- 7c622ee, shared substitutions. Checked in full (/w/next/log-ps3). In the
+  suites ir_eval stopped earlier than usual, once: loopActivity said "canceled
+  once=false" where Lean says true. The same test alone, and the suites of
+  8c67149, passed that point. Probably a timer that ran out first on a busy
+  machine; to be repeated.
 - whether a level is zero, asked directly: tree /w/next/lz. The reader's
-  tests and the 513 Arena files pass; the full checks are still to run.
+  tests and the 513 Arena files pass; the full checks run (log-lz).
 "Checked in full" always leaves ir_plugin and ir_eval, which fail on Linux as
 they did before (lean_initialize is undefined).
 
-Timed turn: 29 December, 08:45 to 09:00, agreed with Rat. turn8.sh starts by
-itself: 7c622ee, f14843e and 424fe85, 6 rounds, results in
-~/.cache/leanox-remote/turn8/mathlib.txt. pause5.sh pauses the container in
-the others' turns, until 30 December 00:00. No timing 07:02 to 08:05 (Eigen)
-nor 08:30 to 08:45 (PluPlu).
+The timed turn of 29 December, 08:45: 7c622ee takes 29.35 s for Mathlib with 8
+workers, where 424fe85 takes 35.43 (FASTER, last section). pause5.sh pauses the
+container in the others' turns, until 30 December 00:00.
 
-Then: if 7c622ee is faster and its checks pass, an Arena pull request by about
-15:00 for the merge at 16:17 (clone ~/.cache/leanox-check/arena-pr, remote
-`alexy` is the fork; only `version` and `rev` change).
+Next: when the full checks of the last kernel commit (8c67149, tree lz) pass, an
+Arena pull request with it, else with 7c622ee, by about 15:00 for the merge at
+16:17 (clone ~/.cache/leanox-check/arena-pr, remote `alexy` is the fork; only
+`version` and `rev` change).
 
 Not possible until Capitola is back: tests on Apple silicon, the Mac arm64
 package. The packages of 0.3.5 for it are built.

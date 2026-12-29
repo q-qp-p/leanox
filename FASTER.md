@@ -8279,3 +8279,14 @@ Bounded and not built:
 - A lazier collector. With `o=200` 179.5 G and with `o=400` 178.1 G, where
   the default took 182.4 G; the heap grows by 60 and 150 MB. Better to leave it
   less to do: 49 M words are promoted while reading, and 17 M are live after.
+
+All of Mathlib, 8 workers, Morrobay's Linux container alone on the machine, six
+rounds, medians:
+
+| | wall | load | kernel | user | memory |
+| --- | --: | --: | --: | --: | --: |
+| 424fe85, on the Arena's board | 35.43 s | 15.26 | 19.73 | 207.5 | 6.49 GB |
+| f14843e | 30.57 s | 10.29 | 19.93 | 192.7 | 6.50 GB |
+| 7c622ee | 29.35 s | 10.32 | 18.77 | 184.2 | 6.52 GB |
+
+By round, 7c622ee took 0.823 to 0.835 of 424fe85's time.
