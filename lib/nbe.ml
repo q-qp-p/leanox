@@ -72,7 +72,7 @@ type worker = {
   mutable lists : int array;    (* two words: head, tail *)
   mutable nlists : int;
   list_ids : Int_table.t;
-  mutable subs : int array;     (* two words: constant, level list *)
+  mutable subs : int array;     (* two words: a constant with the parameters, level list *)
   mutable nsubs : int;
   sub_ids : Int_table.t;
   level_memo : Memo_cache.t;
@@ -261,21 +261,22 @@ let rec list_eq w a b =
 
 (* A substitution instantiates the universe parameters of a constant.
    Substitution 0 is the identity. A constant applied to exactly its
-   own parameters also gets the identity, so more closures coincide. *)
+   own parameters also gets the identity, so more closures coincide.
+   Constants whose parameters have the same names (one [scope]) share
+   their substitutions, and so the values of the terms they share. *)
 let sub_of w n ls =
-  let params = w.store.decls.(n).params in
-  if list_length w ls <> Array.length params then
-    fail "wrong universe arity for %s" w.store.decls.(n).name;
+  let S.{ params; scope; name; _ } = w.store.decls.(n) in
+  if list_length w ls <> Array.length params then fail "wrong universe arity for %s" name;
   let rec same i l =
     l = 0 || (lkind w w.lists.(2*l) = S.param && w.lvls.(3*w.lists.(2*l)+1) = params.(i)
               && same (i+1) w.lists.(2*l+1)) in
   if same 0 ls then 0 else
-  let r = Int_table.find w.sub_ids n ls 0 in
+  let r = Int_table.find w.sub_ids scope ls 0 in
   if r >= 0 then r else begin
     let id = w.nsubs in
     if 2 * id + 2 > Array.length w.subs then w.subs <- grow w.subs 2 0;
     w.subs.(2*id) <- n; w.subs.(2*id+1) <- ls;
-    w.nsubs <- id + 1; Int_table.add w.sub_ids n ls 0 id; id
+    w.nsubs <- id + 1; Int_table.add w.sub_ids scope ls 0 id; id
   end
 
 let rec sub_level w l sub =
