@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 10:00, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 11:10, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
@@ -27,6 +27,10 @@ they did before (lean_initialize is undefined).
 The timed turn of 29 December, 08:45: 7c622ee takes 29.35 s for Mathlib with 8
 workers, where 424fe85 takes 35.43 (FASTER, last section). pause5.sh pauses the
 container in the others' turns, until 30 December 00:00.
+
+In work since 11:06: sessions of 2^20 values where they had 2^18 (2.3% fewer
+instructions, 350 MB more on Mathlib). Not committed yet; tree /w/next/s20, full
+checks in /w/next/log-s20, done when all.done is there.
 
 Next: watch 663 (merge 16:17, results after it), then more per step of the
 kernel. Later pull requests: clone ~/.cache/leanox-check/arena-pr, remote `alexy`
