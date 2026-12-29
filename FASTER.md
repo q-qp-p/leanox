@@ -8246,3 +8246,36 @@ Measured and not built, or dropped:
   halves those, but takes more instructions in all: 33.36 G.
 - A larger heap for new objects: OxCaml's default is already 1M words, and most
   of what survives it (11M words of 28M) also survives 2M (9M).
+
+## The first 2 GB of Mathlib, counted (2026-12-29)
+
+Init hides what Mathlib shows, so this piece of its export (264,853
+declarations, 36.6 M terms) is now what callgrind counts. One worker:
+
+| | instructions |
+| --- | ---: |
+| 9f8afbf | 188.6 G |
+| Closed values kept by substitution too, tables emptied by memset | 182.4 G |
+| Substitutions shared by constants with the same parameter names | 176.1 G |
+| Whether a level is zero, without its normal form | 172.8 G |
+
+- The table in front of closed terms was indexed by the term alone. A constant
+  at changing universe levels kept putting itself out: 40.8 M of 83.7 M
+  questions missed, 24.8 M with the substitution in the index, 17.5 M once
+  substitutions are shared.
+- A substitution was known by its constant and levels. Only the parameters'
+  names matter. Evaluations that miss: 42.1 M before, 37.7 M now.
+- 118,868 of 201,245 comparisons of levels failed, most of them against zero,
+  through maps and sets of names. That was half of what the kernel allocated.
+
+Two workers take 28.4 s there where PluPlu takes 10.5 s, for 56 M steps
+against its 65.8 M. Of the 172.8 G, reading is about a quarter.
+
+Bounded and not built:
+
+- Leaving out of a substitution the parameters a term does not mention: 6%
+  fewer evaluations that miss, before the cost of finding out.
+- A front table four times as large: 22.4 M misses where there were 24.8 M.
+- A lazier collector. With `o=200` 179.5 G and with `o=400` 178.1 G, where
+  the default took 182.4 G; the heap grows by 60 and 150 MB. Better to leave it
+  less to do: 49 M words are promoted while reading, and 17 M are live after.
