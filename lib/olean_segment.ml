@@ -118,7 +118,7 @@ let take pool n =
   let b = Mutex.protect pool.lock (fun () ->
     match pool.free with b :: rest -> pool.free <- rest; b | [] -> Ints.make 0 0) in
   let b = if Ints.length b >= n then b else Ints.make (max n (2 * Ints.length b)) 0 in
-  Bigarray.Array1.fill (Bigarray.Array1.sub b 0 n) 0l; b
+  Ints.fill (Ints.sub b n) 0; b
 let give pool b = Mutex.protect pool.lock (fun () -> pool.free <- b :: pool.free)
 
 let decoder pool names (src : source) =

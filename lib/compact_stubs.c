@@ -5,7 +5,9 @@
 #define CAML_INTERNALS
 #include <sys/mman.h>
 #include <unistd.h>
+#include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 #include <caml/alloc.h>
 #include <caml/mlvalues.h>
 #include <caml/bigarray.h>
@@ -73,6 +75,17 @@ value leanox_prefer_huge(value v)
   return Val_unit;
 }
 
+/* Ints.fill: every element becomes [v]. */
+value leanox_fill(value a, intnat v)
+{
+  int32_t *p = Caml_ba_data_val(a);
+  size_t n = Caml_ba_array_val(a)->dim[0];
+  if (v == 0 || v == -1) memset(p, (int) v, n * sizeof *p);
+  else for (size_t i = 0; i < n; i++) p[i] = (int32_t) v;
+  return Val_unit;
+}
+value leanox_fill_boxed(value a, value v) { return leanox_fill(a, Long_val(v)); }
+
 /* An array of n 32-bit integers in reserved address space: pages are
    zero and take memory only once written. MAP_NORESERVE keeps a
    reservation larger than memory from being refused. External to the
@@ -126,9 +139,6 @@ value leanox_free(value v)
    bigarray's bytes, so that domains share one descriptor; they release
    the runtime lock while the system works. */
 #include <errno.h>
-#include <string.h>
-#include <stdlib.h>
-#include <stdint.h>
 #include <caml/memory.h>
 #include <caml/signals.h>
 #include <caml/unixsupport.h>
@@ -222,7 +232,6 @@ value leanox_map_into(value v, value fd, value at, value len)
 }
 
 /* Named for the compiler's builtins, which take their place. */
-#include <stdint.h>
 intnat caml_int64_ctz_unboxed_to_untagged(int64_t x) { return x ? __builtin_ctzll((uint64_t)x) : 64; }
 intnat caml_int_popcnt_untagged_to_untagged(intnat x) { return __builtin_popcountll((uint64_t)x); }
 value leanox_ctz_boxed(value x) { return Val_long(caml_int64_ctz_unboxed_to_untagged(Int64_val(x))); }

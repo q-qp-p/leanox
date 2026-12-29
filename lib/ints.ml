@@ -4,12 +4,15 @@
 type t = (int32, Bigarray.int32_elt, Bigarray.c_layout) Bigarray.Array1.t
 
 external prefer_huge : t -> unit = "leanox_prefer_huge" [@@noalloc]
+(* Tables are emptied with 0 or -1 for every session: by memset, where
+   Bigarray's own fill writes word by word. *)
+external fill : t -> (int [@untagged]) -> unit = "leanox_fill_boxed" "leanox_fill" [@@noalloc]
 let huge = 1 lsl 20   (* 4 MB, two huge pages *)
 
-let make n fill : t =
+let make n v : t =
   let a = Bigarray.Array1.create Bigarray.Int32 Bigarray.C_layout n in
   if n >= huge then prefer_huge a;
-  Bigarray.Array1.fill a (Int32.of_int fill); a
+  fill a v; a
 (* [n] zeros in reserved address space: a page takes memory only once
    written, so the array may be far larger than what is used. *)
 external reserve_ : int -> t = "leanox_reserve"
@@ -38,8 +41,6 @@ let touch a from until =
   let page = 1024 in
   let at = ref from in
   while !at < until do set a !at 0; at := (!at / page + 1) * page done
-
-let fill (a : t) v = Bigarray.Array1.fill a (Int32.of_int v)
 
 (* [set] keeps the low 32 bits, so whoever stores a number must know that
    it fits. An array that grows never gets longer than this. Places in

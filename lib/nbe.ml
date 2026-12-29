@@ -929,12 +929,13 @@ and eval_term w t h top sub =
     end
   end
 
-(* A closed term has one value in a session. A table indexed by the
-   term's low bits answers for the ones met lately, constants and
-   closures included, without hashing. Applications are kept exactly
-   behind it. *)
+(* A closed term has one value in a session, for each substitution. A
+   table indexed by the low bits of both answers for the ones met lately,
+   constants and closures included. By the term alone, one constant at
+   changing universe levels would keep putting itself out. Applications
+   are kept exactly behind it. *)
 and eval_closed w t k sub =
-  let front = w.front and p = 3 * (t land front_mask) in
+  let front = w.front and p = 3 * ((t lxor (sub * 0x9E3779B1)) land front_mask) in
   if Ints.get front p = t && Ints.get front (p+1) = sub then Ints.get front (p+2)
   else begin
     let r =
@@ -2242,7 +2243,7 @@ and validate w l =
     let level = S.level_at w.store w.arena l in
     let k = level 0 in
     if k = S.param then begin
-      if not (Array.mem (level 1) w.params) then
+      if not (Array.exists (Int.equal (level 1)) w.params) then
         fail "undeclared universe %s" (S.param_at w.store w.arena (level 1))
     end else begin
       validate w (level 1);
