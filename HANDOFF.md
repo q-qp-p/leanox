@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 18:35, 424fe85 is ready but for a soak.** Goal:
+**2026-12-28 resume · 19:25, 424fe85 is ready but for a soak.** Goal:
 among the top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on
 the board: 502 of 502, Mathlib 908.8 G instructions, 22.92 s. It has the
 endless count below and the gap for huge files.
@@ -10,6 +10,17 @@ on 9d00de8. Logs: ~/.cache/leanox-check/log-tc on the Mac. Two of 36,000
 race runs had not ended after 60 s: the kernel of Morrobay's VM had locked
 up from 17:03 to 17:04 (journalctl -k in colima), with our two waiting
 threads among the stuck ones. 35,000 more runs of that case ended.
+
+Orleans found that its reader could run out of numbers for sets of
+variables and then prove False. LeanOx numbers no sets: a term has its own
+mask, and a bit in it says that there are more variables, which are then
+found exactly. Tried with `tools/small-limits.sh DIR sets` (masks of 5
+variables): the same answers as the usual build on 1,120 files (Arena files
+below 60 MB and the histories) with 1 and 4 workers, 0 differences from
+slean on 15 fuzz families (seed 8, 600 cases). Right copies of Init (two
+seeds) and Std with 33 to 132 binders more, made by Orleans's
+changed-copies.c: all accepted by both builds, up to 287,890 declarations a
+file. The main kernel's refusal is final, so no other kernel hides one.
 
 Next: a soak of 424fe85 and 9d00de8 until 22:15 (soak.py, results in
 /w/next/log-soak; gdb shows where a run hangs). If it is clean, open the
