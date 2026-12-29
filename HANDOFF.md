@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 09:00, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 10:00, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
@@ -17,8 +17,10 @@ Not on the board, in this order on checkpoint/simp-index:
   suites ir_eval stopped earlier than usual, once: stock Lean's event loop had
   not settled in the 5 ms loopActivity gave it. LeanOx's answer was right. The
   test now waits 50 ms.
-- whether a level is zero, asked directly: tree /w/next/lz. The reader's
-  tests and the 513 Arena files pass; the full checks run (log-lz).
+- 8c67149, whether a level is zero asked directly. Checked in full
+  (/w/next/log-lz). lake-codegen and ir-family ran out of time in the suites,
+  because the container was paused meanwhile; both pass when repeated.
+  **Arena pull request 663**, opened 09:58, for the merge at 16:17.
 "Checked in full" always leaves ir_plugin and ir_eval, which fail on Linux as
 they did before (lean_initialize is undefined).
 
@@ -26,10 +28,9 @@ The timed turn of 29 December, 08:45: 7c622ee takes 29.35 s for Mathlib with 8
 workers, where 424fe85 takes 35.43 (FASTER, last section). pause5.sh pauses the
 container in the others' turns, until 30 December 00:00.
 
-Next: when the full checks of the last kernel commit (8c67149, tree lz) pass, an
-Arena pull request with it, else with 7c622ee, by about 15:00 for the merge at
-16:17 (clone ~/.cache/leanox-check/arena-pr, remote `alexy` is the fork; only
-`version` and `rev` change).
+Next: watch 663 (merge 16:17, results after it), then more per step of the
+kernel. Later pull requests: clone ~/.cache/leanox-check/arena-pr, remote `alexy`
+is the fork; only `version` and `rev` change.
 
 Not possible until Capitola is back: tests on Apple silicon, the Mac arm64
 package. The packages of 0.3.5 for it are built.
