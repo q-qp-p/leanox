@@ -124,3 +124,71 @@ let () =
             | _ -> failwith "duplicate expression not diagnosed") in
   List.iter (fun jobs ->
     List.iter (run jobs) [`Overlap; `Repeat 1; `Repeat 64; `Swap 1; `Swap 63; `Ordered]) [1;2;8]
+
+(* Many blocks of random open terms, most of which refer to terms just
+   before them, so into blocks that other workers write meanwhile. What
+   is known of a term must be what follows from its parts, and its first
+   copy must be a copy: made alike from the same first copies, whose
+   variables are read in the same order. *)
+let () =
+  let count = 120_000 in
+  let random = Random.State.make [|12|] in
+  let upto n = Random.State.int random n in
+  temporary (fun oc ->
+    output_string oc {|{"in":1,"str":{"pre":0,"str":"A"}}
+{"ie":0,"sort":0}
+|};
+    for i = 1 to 40 do Printf.fprintf oc "{\"ie\":%d,\"bvar\":%d}\n" i (i - 1) done;
+    for i = 41 to count - 1 do
+      let part () = match upto 4 with
+        | 0 -> upto 41
+        | 1 -> upto i
+        | _ -> Int.max 0 (i - 1 - upto 20000) in
+      let a = part () and b = part () in
+      match upto 4 with
+      | 0 -> Printf.fprintf oc {|{"ie":%d,"lam":{"binderInfo":"default","body":%d,"name":1,"type":%d}}
+|} i a b
+      | 1 -> Printf.fprintf oc {|{"ie":%d,"proj":{"idx":%d,"struct":%d,"typeName":1}}
+|} i (upto 2) a
+      | _ -> Printf.fprintf oc {|{"app":{"arg":%d,"fn":%d},"ie":%d}
+|} a b i
+    done;
+    output_string oc {|{"axiom":{"levelParams":[],"name":1,"type":0}}
+|}) (fun path ->
+    List.iter (fun jobs ->
+      let s = Export_store.store (Export_store.file ~direct:true ~jobs path) in
+      assert (s.terms = count);   (* no unused term is left out: read in one pass *)
+      let word i k = Ints.get s.nodes (Store.width * i + k) in
+      let copies = ref 0 in
+      for i = 0 to count - 1 do
+        let k = word i 0 land 15 and x = word i 1 and y = word i 2 and z = word i 3 in
+        let same (n : Store_node.t) =
+          assert (word i 0 land lnot 32 = n.#kind lor n.#flags && z = n.#z && word i 4 = n.#support) in
+        if k = Store.app then same (Store_node.app word x y)
+        else if k = Store.lam then same (Store_node.binder word k x y)
+        else if k = Store.proj then same (Store_node.proj word x y z);
+        let first = word i 5 in
+        if k <> Store.bound && first <> i then begin
+          incr copies;
+          let parts j = if k = Store.proj then [word j 3] else [word j 1; word j 2] in
+          (* The bits of a part's set, by their places in the whole's. *)
+          let reads j = List.mapi (fun at p ->
+            let set = word p 4 in
+            let own = if k = Store.lam && at = 1 then set land 1 else 0 in
+            let set = if k = Store.lam && at = 1 then Store.under set else set in
+            assert (set land Store.beyond = 0);
+            let places = ref [] and place = ref 0 in
+            for b = 0 to 29 do
+              if word j 4 land (1 lsl b) <> 0 then begin
+                if set land (1 lsl b) <> 0 then places := !place :: !places;
+                incr place
+              end
+            done;
+            own,!places) (parts j) in
+          assert (word first 0 land 15 = k);
+          assert (k <> Store.proj || word first 2 = y);
+          assert (List.map (fun p -> word p 5) (parts first) = List.map (fun p -> word p 5) (parts i));
+          assert (reads first = reads i)
+        end
+      done;
+      assert (!copies > 1000)) [1;8])

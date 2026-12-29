@@ -289,14 +289,18 @@ let[@inline] span_id span i =
   let j = i - span.first in
   span.rest.(j / chunk) + j mod chunk
 
-let[@inline] write_term nodes latest id h x y z mask line =
+(* All words of a term but the last. *)
+let[@inline] write_words nodes id h x y z mask =
   let p = width * id in
   nodes.%(p) <- h;
   nodes.%(p+1) <- x;
   nodes.%(p+2) <- y;
   nodes.%(p+3) <- z;
-  nodes.%(p+4) <- mask;
-  nodes.%(p+5) <- id;
+  nodes.%(p+4) <- mask
+
+let[@inline] write_term nodes latest id h x y z mask line =
+  write_words nodes id h x y z mask;
+  nodes.%(width * id + 5) <- id;
   latest.%(id) <- line
 
 let[@inline] set_term s id h x y z mask line =

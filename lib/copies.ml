@@ -13,7 +13,14 @@
    that makes a term a copy: its kind, the first copies of its parts, and
    which of the term's variables each part reads. So nothing rests on a
    hash. Which of a term's copies counts as the first is up to the
-   domains, and changes no answer. *)
+   domains, and changes no answer.
+
+   The table of a large file is far larger than any cache, so where a
+   slot is decides what it costs to look. A term is looked for near the
+   place of its latest part's first copy. Terms written one after the
+   other have parts that were, too, and if they are copies then so are
+   their parts, of terms that stand together elsewhere. A part of many
+   terms fills its places; the rest go where a hash of the key says. *)
 module S = Store
 
 type words = (int64, Bigarray.int64_elt, Bigarray.c_layout) Bigarray.Array1.t
@@ -41,6 +48,9 @@ let give_back t = unreserve t.slots
 (* A term that reads more variables, or finds no slot, stays itself. *)
 let most = 16 and tries = 16
 
+(* The places near a term: two cache lines, shared by [near] terms. *)
+let near = 8
+
 (* Every variable alone is a copy of every other. The kernel never asks
    for the copy of one; its parents' keys do. *)
 let variable = S.max_terms
@@ -60,14 +70,17 @@ let among some all =
 
 let[@inline] get (a : words) i = Bigarray.Array1.unsafe_get a i
 
-(* The term with this key that got here first. *)
-let find t term parts reads =
+(* The term with this key that got here first. [latest] is the first copy
+   of its latest part. *)
+let find t term ~latest parts reads =
   let mine = Int64.(logor (logor (of_int reads) (shift_left (of_int term) 32)) min_int) in
   let h = Int64.(mul (logxor parts (mul (of_int reads) 0x9E3779B97F4A7C15L)) 0xD6E8FEB86659FD93L) in
   let home = Int64.(to_int (logxor h (shift_right_logical h 32))) in
   let rec look k =
-    if k = tries then term else begin
-      let p = 2 * ((home + k) land t.mask) in
+    if k = near + tries then term else begin
+      let place =
+        if k < near then latest land (- near) + (home + k) land (near - 1) else home + k in
+      let p = 2 * (place land t.mask) in
       let there = claim t.slots p parts in
       if Int64.equal there 0L then begin
         Bigarray.Array1.unsafe_set t.slots (p+1) mine; term
@@ -83,32 +96,38 @@ let find t term parts reads =
     end in
   look 0
 
-(* Record the first copy of a term just written, whose parts have theirs.
-   [name] tells the structures of projections apart, by any number the
-   file has for them, -1 when it is not known. *)
-let record t nodes ~name term =
+(* The first copy of a term just written, whose parts have theirs. The
+   first operand of a projection is any number the file has for the name
+   of its structure, -1 when it is not known. *)
+let first t nodes term =
   let[@inline] word t k = Ints.get nodes (S.width * t + k) in
   let h = word term 0 and all = word term 4 in
   let k = h land 15 in
-  let set c = Ints.set nodes (S.width * term + 5) c in
-  if k = S.bound then set variable
+  if k = S.bound then variable
   else if h lsr S.range_shift <> 0 && all land S.beyond = 0 && popcount all <= most then begin
     let[@inline] key kind x y =
       Int64.(logor (of_int (x lor (y lsl 31))) (shift_left (of_int kind) 62)) in
     let x = word term 1 and y = word term 2 in
+    (* Of two parts' first copies, the later one that is no variable. *)
+    let[@inline] later a b = if a = variable then b else if b = variable then a else Int.max a b in
+    let[@inline] both kind reads =
+      let a = word x 5 and b = word y 5 in
+      find t term ~latest:(later a b) (key kind a b) reads in
     if k = S.app then
-      set (find t term (key 1 (word x 5) (word y 5))
-             (among (word x 4) all lor (among (word y 4) all lsl 16)))
+      both 1 (among (word x 4) all lor (among (word y 4) all lsl 16))
     else if k = S.lam || k = S.pi then begin
       (* The body's own variable is the first bit of its half. A body
          that reads it beside [most] others does not fit. *)
       let inner = word y 4 in
       let reads = (among (inner lsr 1) all lsl 1) lor (inner land 1) in
       if reads < 1 lsl 16 then
-        set (find t term (key (if k = S.lam then 2 else 3) (word x 5) (word y 5))
-               (among (word x 4) all lor (reads lsl 16)))
+        both (if k = S.lam then 2 else 3) (among (word x 4) all lor (reads lsl 16))
+      else term
     end
-    else if k = S.proj && name >= 0 then
+    else if k = S.proj && x >= 0 then
       (* All that a projection reads, its structure reads. *)
-      set (find t term (key 0 (word (word term 3) 5) (name + 1)) y)
+      let whole = word (word term 3) 5 in
+      find t term ~latest:whole (key 0 whole (x + 1)) y
+    else term
   end
+  else term

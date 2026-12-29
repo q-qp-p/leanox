@@ -8118,3 +8118,37 @@ Tried and dropped:
 - OxCaml's optional passes over the control flow graph: no change. The
   register allocator `irc`: 0.4% fewer instructions on ARM; on x86 the
   few runs were too noisy to tell.
+
+## Reading: near slots, and seals by every worker (2026-12-29)
+
+Finding the copies had made reading slower than the kernel's gain was
+worth. Two causes:
+
+- Each open term looked at a random place of a 2 GB table. Now it looks
+  near the place of its latest part's first copy. In file order these
+  stand together, for new terms and for copies.
+- A worker put off every term with a part in another block of the batch,
+  and then all that depends on it: 48 of 113 million terms on Mathlib, 43%,
+  sealed by one domain. Now each term says by its last word that it is
+  sealed, and a worker returns to its own at the end of the block. 4.3
+  million are left.
+
+| Reading Mathlib 4.38, nothing checked | 424fe85 | slots | and seals |
+| --- | ---: | ---: | ---: |
+| M1 Max, 4 workers, busy, one run: wall | 12.5 s | | 9.7 s |
+| the same, user CPU | 33.4 s | | 25.7 s |
+| the same, instructions | 184.6 G | | 179.3 G |
+| x86 Linux, 8 workers on 4 processors, busy: read step | 17.9-23.3 s | 15.1-19.8 s | 14.3-14.5 s |
+| the same, user CPU | 64-80 s | 57-70 s | 54-55 s |
+
+The whole check there, two runs each: 87.9 and 90.0 s against 93.3 and
+95.0. To repeat on eight free processors.
+
+The first form of the second change took 792 s of system time on Linux and
+none on macOS: a worker that looks whether a term is sealed may be the first
+to touch its page. The coordinator now writes to a batch's pages before the
+workers start.
+
+Larger blocks do not cure the second cause. `input` never gives more than
+64 KB, so asking for more had changed nothing. With blocks really filled,
+256 KB x 16 still leaves 34 million terms to one domain, 1 MB x 16 leaves 30.

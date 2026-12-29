@@ -136,12 +136,16 @@ uses those ids. Irregular input takes the ordinary graph path.
 [Record_stream.pipeline](lib/record_stream.ml) overlaps three tasks.
 Workers place expressions and seal a composite's header when all
 its children are sealed. They validate every child even if the first
-is unsealed. Meanwhile the coordinator consumes names, levels,
+is unsealed. A term's last word is published after its others, so a
+worker sees whether a child is sealed, also one that another worker
+has just written. At the end of its block it returns to the terms it
+had to put off. Meanwhile the coordinator consumes names, levels,
 constants and declarations of the previous batch in file order, and
-one domain seals the headers left over from that batch. A worker
-can read previously sealed children from its own block, the previous
-batch's sealed subset and all earlier batches. The kernel sees the
-store only after final sealing, resolution and visibility checks.
+one domain seals what is still left of that batch, on Mathlib one term
+in 25. Because workers look into each other's blocks, the coordinator
+first writes to every page of the batch: on Linux a page first touched
+by a read costs far more. The kernel sees the store only after final
+sealing, resolution and visibility checks.
 
 **Frozen terms.** [Store_pack](lib/store_pack.ml) visits the terms
 reachable from declarations, children first. It writes them directly
@@ -224,7 +228,7 @@ masks.
 8. A frame is a run of the worker's stack, so a variable is one read and going under a binder is one write. Nothing about a frame is interned. A function with no free variables uses its arguments in place as its frame.
 9. Applying an application to more arguments hashes and compares the joined spine where its two parts already are, and copies it only for a new value. An application of more than 256 arguments keeps its last block of them and a link to the application of those before, so a function given n arguments one at a time costs n, not n², in time and in the pool.
 10. Results of `eval` and `infer` on open terms go through direct-mapped [Frame_cache](lib/frame_cache.ml)s keyed by the term's first copy and up to 13 values it reads, all compared on a hit; closed terms use [Memo_cache](lib/memo_cache.ml). Both forget on collision. Conversion results are kept exactly ([Int_table](lib/int_table.ml)).
-11. An export writes an open term again for each depth it stands at. While reading, all domains share one lock-free table ([Copies](lib/copies.ml)) that finds each term's first copy, the same term once each variable is numbered by its place among those read. Caches use the first copy, so what is learnt at one depth holds at all. In `.olean` input every term is still its own first copy.
+11. An export writes an open term again for each depth it stands at. While reading, all domains share one lock-free table ([Copies](lib/copies.ml)) that finds each term's first copy, the same term once each variable is numbered by its place among those read. A term's slot is near the place of its latest part, so terms that stand together are found together. Caches use the first copy, so what is learnt at one depth holds at all. In `.olean` input every term is still its own first copy.
 
 **Order of checking.** Workers take declarations in any order, so one may compute with another that has not been checked yet, or that will be refused. What it then accepts counts for nothing: one error refuses the file. Two things are needed for that. The bad declaration must be refused by its own check, whatever a worker remembers, which is why `Nbe.closed` tests lines and loose variables first. And using it must do no harm meanwhile: `Nbe.eval_root` is the one way to evaluate a declaration's own term and refuses a loose variable, which would be read from outside the frame, and `Store.bounded` limits what a block says of its size.
 

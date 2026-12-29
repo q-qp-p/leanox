@@ -23,6 +23,22 @@ let[@inline] length (a : t) = Bigarray.Array1.dim a
 let[@inline] get (a : t) i = Int32.to_int (Bigarray.Array1.unsafe_get a i)
 let[@inline] get64 (a : t) i = Int64.of_int32 (Bigarray.Array1.unsafe_get a i)
 let[@inline] set (a : t) i v = Bigarray.Array1.unsafe_set a i (Int32.of_int v)
+
+(* For an array that domains write while others read it. Whoever reads
+   the number that [publish] wrote also sees all that its domain wrote
+   before. *)
+external publish : t -> (int [@untagged]) -> (int [@untagged]) -> unit
+  = "leanox_publish_boxed" "leanox_publish" [@@noalloc]
+external published : t -> (int [@untagged]) -> (int [@untagged])
+  = "leanox_published_boxed" "leanox_published" [@@noalloc]
+
+(* Write to each page between two places of an array from [reserve] that
+   nobody has used yet: it is all zeros, and stays so. *)
+let touch a from until =
+  let page = 1024 in
+  let at = ref from in
+  while !at < until do set a !at 0; at := (!at / page + 1) * page done
+
 let fill (a : t) v = Bigarray.Array1.fill a (Int32.of_int v)
 
 (* [set] keeps the low 32 bits, so whoever stores a number must know that

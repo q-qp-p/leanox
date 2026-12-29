@@ -86,12 +86,13 @@ let load ~jobs fill =
    Workers write every expression where it belongs: a leaf's header
    (which depends only on its kind and, for a constant, on whether it
    has universe levels) and a composite's children. A worker also seals
-   a composite, deriving its header from its children's, when those are
-   sealed: in its own block, or in an earlier batch. As soon as a batch
-   is decoded, the coordinator seals the rest in ascending order, before
-   the next batch starts. While the next batch is decoded, it gives the
+   a composite, deriving its header from its children's, once those are
+   sealed, by whichever domain. It comes back at the end of its block to
+   those that were not. What is left then waits for another domain's
+   block, and one domain seals it in ascending order beside the decoding
+   of the next batch. Meanwhile the coordinator gives the
    records the workers passed on (names, levels, constants, literals,
-   declarations) to [Reader.decode], which validates every record as the
+   declarations) of the batch before to [Reader.decode], which validates every record as the
    graph reader would; the coordinator then writes leaf payloads (level,
    level list and literal ids), which sealing never reads, and checks
    each expression the workers wrote against the one [Reader.decode]
@@ -108,8 +109,7 @@ exception Unwritable
 type placed = {
   scratch : Buffer.t;
   passed : (int * int * Record.t) Dynarray.t;  (* line in block, expressions before, record *)
-  deferred : int Dynarray.t;   (* composites left for the coordinator to seal *)
-  mutable sealed : Bytes.t;    (* per expression of the block: sealed by the worker *)
+  deferred : int Dynarray.t;   (* composites not yet sealed, ascending *)
   mutable records : int;
   mutable first : int;         (* the block's first expression id, or -1 *)
   mutable limit : int;          (* exclusive end of this worker's range *)
@@ -118,7 +118,7 @@ type placed = {
 }
 
 let placed () = { scratch = Buffer.create 256; passed = Dynarray.create ();
-                  deferred = Dynarray.create (); sealed = Bytes.create 1024; records = 0;
+                  deferred = Dynarray.create (); records = 0;
                   first = -1; limit = 0; exprs = 0; need = 0 }
 
 let json_int key xs = match List.assoc_opt key xs with Some (`Int i) -> i | _ -> -1
@@ -126,33 +126,58 @@ let json_id key = function
   | Record.Json (`Assoc xs) -> json_int key xs
   | _ -> -1
 
+(* A term is sealed when its last word, its first copy, is no longer 0.
+   That word is published after all others, so a domain that finds a term
+   sealed can read it, whoever wrote it. Only term 0 may be its own first
+   copy and look unsealed: its parents wait until it is known to be. *)
+let publish nodes copies i = Ints.publish nodes (Store.width * i + 5) (Copies.first copies nodes i)
+let[@inline] is_sealed nodes i = Ints.published nodes (Store.width * i + 5) <> 0
+
 (* Derive term [i]'s header from its children, which are sealed. A
    leaf's header is final when written. *)
-let seal nodes latest i =
+let seal nodes copies i =
   let[@inline] word t k = Ints.get nodes (Store.width * t + k) in
   let p = Store.width * i in
   let k = Ints.get nodes p and x = Ints.get nodes (p+1)
   and y = Ints.get nodes (p+2) and z = Ints.get nodes (p+3) in
   let write (n : Store_node.t) =
-    Store.write_term nodes latest i (n.#kind lor n.#flags) n.#x n.#y n.#z n.#support 0 in
+    Store.write_words nodes i (n.#kind lor n.#flags) n.#x n.#y n.#z n.#support in
   if k = Store.app then write (Store_node.app word x y)
   else if k = Store.lam || k = Store.pi then write (Store_node.binder word k x y)
   else if k = Store.let_ then write (Store_node.let_ word x y z)
-  else if k = Store.proj then write (Store_node.proj word x y z)
+  else if k = Store.proj then write (Store_node.proj word x y z);
+  publish nodes copies i
 
 let leaf_header (n : Store_node.t) = n.#kind lor n.#flags
 
-(* What a worker may take as sealed: every term below [below], and the
-   terms of the batch before its own that their workers sealed, flagged
-   in [recent] from [below] on. The coordinator seals the rest of that
-   batch meanwhile; a worker never reads those. *)
-type horizon = { mutable below : int; mutable recent : Bytes.t; mutable above : int }
+(* While a batch is decoded: its first term is [above], and every term
+   below [below], where the batch before starts, is sealed. *)
+type horizon = { mutable below : int; mutable above : int }
+
+(* Seal those of the block's deferred terms whose children are sealed,
+   and again while that helps: other domains seal theirs meanwhile. *)
+let rec settle nodes copies ~below s =
+  let word i k = Ints.get nodes (Store.width * i + k) in
+  let ready c = c < below || is_sealed nodes c in
+  let before = Dynarray.length s.deferred and kept = ref 0 in
+  for at = 0 to before - 1 do
+    let i = Dynarray.get s.deferred at in
+    let k = word i 0 in
+    if (k = Store.proj || ready (word i 1) && ready (word i 2))
+       && ((k <> Store.proj && k <> Store.let_) || ready (word i 3))
+    then seal nodes copies i
+    else begin Dynarray.set s.deferred !kept i; incr kept end
+  done;
+  Dynarray.truncate s.deferred !kept;
+  if !kept > 0 && !kept < before then settle nodes copies ~below s
 
 (* Claim disjoint ranges before touching shared storage. Probe only as
    far as the first expression in each block, using the same grammar as
-   placement. The last nonempty block may grow to capacity. At the join
+   placement. Then write to each page of the batch: its workers look at
+   each other's terms, and must not be the first to touch a page by a
+   read (see leanox_claim). Nobody looks into the last block. The last nonempty block may grow to capacity. At the join
    we check exact counts before allowing another batch to start. *)
-let partition horizon n block =
+let partition nodes horizon n block =
   let rec first buf scratch pos =
     if pos >= buf.Record.length then -1 else
     let #(r,next) = Record.next buf ~scratch pos in
@@ -170,34 +195,29 @@ let partition horizon n block =
       if s.first < horizon.above || s.first >= !limit then raise Unwritable;
       limit := s.first
     end
-  done
+  done;
+  let last = ref (n - 1) in
+  while !last > 0 && (snd (block !last)).first < 0 do decr last done;
+  Ints.touch nodes (Store.width * horizon.above) (Store.width * (snd (block !last)).first)
 
-let place nodes latest copies ~horizon (buf : Record.block) s =
+let place nodes copies ~horizon (buf : Record.block) s =
   s.records <- 0; s.exprs <- 0; s.need <- 0;
   let names = ref 0 in
-  let below = horizon.below and recent = horizon.recent and above = horizon.above in
+  let below = horizon.below in
   let expression id =
     if id <> s.first + s.exprs || id >= s.limit then raise Unwritable;
-    if s.exprs = Bytes.length s.sealed then
-      s.sealed <- Bytes.extend s.sealed 0 (Bytes.length s.sealed);
     s.exprs <- s.exprs + 1 in
-  let mark done_ = Bytes.unsafe_set s.sealed (s.exprs - 1) (if done_ then '\001' else '\000') in
-  let is_sealed c =
-    c < below
-    || (c < above && Bytes.get recent (c - below) = '\001')
-    || (c >= s.first && Bytes.get s.sealed (c - s.first) = '\001') in
   let leaf id h x =
     expression id;
-    Store.write_term nodes latest id h x 0 0
-        (if h land 15 = Store.bound then Store.bound_support x else 0) 0;
-    if h land 15 = Store.bound then Copies.record copies nodes ~name:(-1) id;
-    mark true in
-  let composite ?(name = -1) id k x y z =
+    Store.write_words nodes id h x 0 0
+        (if h land 15 = Store.bound then Store.bound_support x else 0);
+    publish nodes copies id in
+  let composite id k x y z =
     expression id;
     (* Validate every child even if another one is still unsealed. *)
     let child c =
       if c < 0 || c >= id then raise Unwritable;
-      is_sealed c in
+      c < below || is_sealed nodes c in
     let ready =
       if k = Store.proj then child z
       else begin
@@ -206,9 +226,7 @@ let place nodes latest copies ~horizon (buf : Record.block) s =
       end in
     let p = Store.width * id in
     Ints.set nodes p k; Ints.set nodes (p+1) x; Ints.set nodes (p+2) y; Ints.set nodes (p+3) z;
-    if ready then begin seal nodes latest id; Copies.record copies nodes ~name id end
-    else Dynarray.add_last s.deferred id;
-    mark ready in
+    if ready then seal nodes copies id else Dynarray.add_last s.deferred id in
   let pass r = Dynarray.add_last s.passed (s.records, s.exprs, r) in
   let json xs =
     let id = json_int "ie" xs in
@@ -232,7 +250,8 @@ let place nodes latest copies ~horizon (buf : Record.block) s =
           let ty = get v "type" and value = get v "value" and body = get v "body" in
           composite id Store.let_ ty value body
       | Some ("proj", v) -> let x = get v "struct" in
-          composite ~name:(get v "typeName") id Store.proj (-1) (get v "idx") x
+          (* The name's number, until the declarations are known. *)
+          composite id Store.proj (get v "typeName") (get v "idx") x
       | _ -> raise Unwritable
     end;
     names := Int.max !names (json_int "in" xs) in
@@ -254,6 +273,7 @@ let place nodes latest copies ~horizon (buf : Record.block) s =
       loop next
     end in
   loop 0;
+  settle nodes copies ~below s;
   Buffer.reset s.scratch;
   s
 
@@ -305,7 +325,7 @@ let one_pass ~jobs ~size fill =
   let copies = Copies.create (size / 96) in
   Fun.protect ~finally:(fun () -> Copies.give_back copies) @@ fun () ->
   let defined = ref 0 and line = ref 0 in
-  let horizon = { below = 0; recent = Bytes.empty; above = 0 } in
+  let horizon = { below = 0; above = 0 } and left = ref 0 in
   let names = Names.create () in
   (* Levels as [Reader.decode] defines them, each interned once. *)
   let levels = Dynarray.create () and level_ids = Dynarray.create () in
@@ -367,27 +387,24 @@ let one_pass ~jobs ~size fill =
      the decoding of the next batch, by one domain: off the coordinator,
      which meanwhile consumes that same batch. The two may meet at a
      term: sealing rewrites its children as they are and its header
-     with the same kind, and consuming reads only those. The workers of
-     the next batch read sealed terms only, and by the batch after,
-     this one is all sealed. *)
+     with the same kind, and consuming reads only those. By the batch
+     after, this one is all sealed. *)
   let unsealed = ref [: :] in
   let seal_rest () = timed t_seal @@ fun () ->
     Iarray.iter (fun s ->
-      Dynarray.iter (fun i -> seal nodes latest i; Copies.record copies nodes ~name:(-1) i) s.deferred;
+      left := !left + Dynarray.length s.deferred;
+      Dynarray.iter (seal nodes copies) s.deferred;
       Dynarray.clear s.deferred) !unsealed;
     unsealed := [: :] in
   (* Right after a batch, before the next: everything before it is
-     sealed, and its workers' flags say which of its own terms are. *)
+     sealed. Its blocks must follow each other without a gap. *)
   let joined batch =
     unsealed := batch;
     let below = horizon.above in
-    let count = Iarray.fold_left (fun n s -> n + s.exprs) 0 batch in
-    let recent = Bytes.make count '\000' in
-    ignore (Iarray.fold_left (fun at s ->
-      if s.exprs > 0 && s.first <> below + at then raise Unwritable;
-      Bytes.blit s.sealed 0 recent at s.exprs;
-      at + s.exprs) 0 batch);
-    horizon.below <- below; horizon.recent <- recent; horizon.above <- below + count in
+    let above = Iarray.fold_left (fun at s ->
+      if s.exprs > 0 && s.first <> at then raise Unwritable;
+      at + s.exprs) below batch in
+    horizon.below <- below; horizon.above <- above in
   (* Names and constants, checked as [Reader.decode] checks them. *)
   let name id prefix part =
     if id <> Names.length names || prefix < 0 || prefix >= id then raise Unwritable;
@@ -421,8 +438,8 @@ let one_pass ~jobs ~size fill =
     defined := base + s.exprs;
     line := start + s.records in
   let iter emit =
-    Record_stream.pipeline ~prepare:(partition horizon) ~joined ~aside:seal_rest ~jobs fill ~state:placed
-      ~decode:(place nodes latest copies ~horizon) ~consume:(consume emit);
+    Record_stream.pipeline ~prepare:(partition nodes horizon) ~joined ~aside:seal_rest ~jobs fill ~state:placed
+      ~decode:(place nodes copies ~horizon) ~consume:(consume emit);
     seal_rest () in
   let declare ~name ~params ~line ty kind =
     { (Env.signature ~name ~params ~line ty) with kind } in
@@ -456,8 +473,8 @@ let one_pass ~jobs ~size fill =
     else store := Some (Store_pack.finish ~edition b ids ~term:(fun e -> e - 1) decls)));
   let store = Option.get !store in
   if Sys.getenv_opt "LEANOX_STATS" <> None then
-    Printf.eprintf "one pass: read %.2f fixups %.2f latest lines and finish %.2f (seals %.2f, consume %.2f)\n%!"
-      (t_read -. t0) (t_fix -. t_read) (Unix.gettimeofday () -. t_fix) !t_seal !t_consume;
+    Printf.eprintf "one pass: read %.2f fixups %.2f latest lines and finish %.2f (%d late seals %.2f, consume %.2f)\n%!"
+      (t_read -. t0) (t_fix -. t_read) (Unix.gettimeofday () -. t_fix) !left !t_seal !t_consume;
   {store; graph = Graph.create (); decls}
 
 let read ~jobs ic = load ~jobs (Record_stream.channel ic)

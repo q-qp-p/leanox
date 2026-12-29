@@ -243,3 +243,18 @@ int64_t leanox_claim(value a, intnat i, int64_t v) {
 value leanox_claim_boxed(value a, value i, value v) {
   return caml_copy_int64(leanox_claim(a, Long_val(i), Int64_val(v)));
 }
+
+/* Ints.publish and Ints.published. */
+value leanox_publish(value a, intnat i, intnat v) {
+  __atomic_store_n((int32_t *)Caml_ba_data_val(a) + i, (int32_t)v, __ATOMIC_RELEASE);
+  return Val_unit;
+}
+intnat leanox_published(value a, intnat i) {
+  return __atomic_load_n((int32_t *)Caml_ba_data_val(a) + i, __ATOMIC_ACQUIRE);
+}
+value leanox_publish_boxed(value a, value i, value v) {
+  return leanox_publish(a, Long_val(i), Long_val(v));
+}
+value leanox_published_boxed(value a, value i) {
+  return Val_long(leanox_published(a, Long_val(i)));
+}

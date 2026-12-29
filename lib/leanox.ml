@@ -18,6 +18,7 @@ module Olean = Olean
 module Olean_compare = Olean_compare
 module Olean_store = Olean_store
 module Store_cache = Store_cache
+module Store_node = Store_node
 module Trust = Trust
 module Store = struct
   include Store
