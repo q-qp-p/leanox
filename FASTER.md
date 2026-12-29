@@ -8241,3 +8241,8 @@ Measured and not built, or dropped:
 - Evaluating an argument before it is checked, as PluPlu does to have the
   values of its parts: a term that is not yet known to be well typed could
   run on.
+- Reading a slot of Copies before claiming it, where its page is already
+  touched. A lookup tries 5.4 slots, each with a locked instruction; this
+  halves those, but takes more instructions in all: 33.36 G.
+- A larger heap for new objects: OxCaml's default is already 1M words, and most
+  of what survives it (11M words of 28M) also survives 2M (9M).
