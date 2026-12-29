@@ -5,7 +5,11 @@ open Env
 
 let fail fmt = Printf.ksprintf failwith fmt
 let obj : Yojson.Basic.t -> _ = function `Assoc xs -> xs | _ -> fail "expected object"
-let get x key = match List.assoc_opt key (obj x) with
+(* As List.assoc_opt, which compares any two values, by a call. *)
+let rec field key = function
+  | (k,v) :: rest -> if String.equal k key then Some v else field key rest
+  | [] -> None
+let get x key = match field key (obj x) with
   | Some v -> v | None -> fail "missing %s" key
 let int = function `Int i when i >= 0 && i < max_int -> i | _ -> fail "expected natural number"
 (* Lean's strings, names included, are sequences of Unicode scalars. The
@@ -68,7 +72,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
     in
     let n key = name (get v key) and e key = expr (get v key) in
     let add d kind =
-      if List.assoc_opt "isUnsafe" (obj d) |> Option.fold ~none:false ~some:bool
+      if field "isUnsafe" (obj d) |> Option.fold ~none:false ~some:bool
       then fail "unsafe declaration";
       let params = list name (get d "levelParams") in
       let name = name (get d "name") in
@@ -107,7 +111,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
           | "lam" | "forallE" ->
               ignore (n "name");
               let ty = e "type" and body = e "body" in
-              let kind = match k,List.assoc_opt "binderInfo" (obj v) with
+              let kind = match k,field "binderInfo" (obj v) with
                 | "lam",_ -> Record.Lambda
                 | _,Some (`String info) -> Forall (Record.binder_info info)
                 | _ -> Forall Explicit in
@@ -142,7 +146,7 @@ let[@inline always] decode ?names ?levels ?exprs ~iter ~layout ~make ~abstractio
          | "axiom" -> add v Axiom
          | "def" ->
              if string (get v "safety") <> "safe" then fail "unsupported definition safety";
-             let rank = match List.assoc_opt "hints" (obj v) with
+             let rank = match field "hints" (obj v) with
                | Some (`String "abbrev") -> max_int
                | Some (`Assoc [("regular",h)]) -> int h
                | _ -> 0

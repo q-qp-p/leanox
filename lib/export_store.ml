@@ -121,7 +121,7 @@ let placed () = { scratch = Buffer.create 256; passed = Dynarray.create ();
                   deferred = Dynarray.create (); records = 0;
                   first = -1; limit = 0; exprs = 0; need = 0 }
 
-let json_int key xs = match List.assoc_opt key xs with Some (`Int i) -> i | _ -> -1
+let json_int key xs = match Reader.field key xs with Some (`Int i) -> i | _ -> -1
 let json_id key = function
   | Record.Json (`Assoc xs) -> json_int key xs
   | _ -> -1
@@ -181,9 +181,10 @@ let partition nodes horizon n block =
   let rec first buf scratch pos =
     if pos >= buf.Record.length then -1 else
     let #(r,next) = Record.next buf ~scratch pos in
-    match r with
-    | Application (id,_,_) | Binder {id; _} | Constant {id; _} -> id
-    | _ ->
+    match r.#Record.kind with
+    | Apply | Abstract _ -> r.#id
+    | Other (Constant {id; _}) -> id
+    | Other r ->
         let id = json_id "ie" r in
         if id >= 0 then id else first buf scratch next in
   let limit = ref Store.max_terms in
@@ -239,7 +240,7 @@ let place nodes copies ~horizon (buf : Record.block) s =
       | Some ("strVal", _) -> leaf id (leaf_header (Store_node.str 0)) 0
       | Some ("byteArrayVal", _) -> leaf id (leaf_header (Store_node.bytes 0)) 0
       | Some ("const", `Assoc ys) ->
-          let us = match List.assoc_opt "us" ys with Some (`List []) -> 0 | _ -> 1 in
+          let us = match Reader.field "us" ys with Some (`List []) -> 0 | _ -> 1 in
           leaf id (leaf_header (Store_node.const (-1) us)) (-1)
       | Some ("app", v) -> let f = get v "fn" and a = get v "arg" in
           composite id Store.app f a 0
@@ -258,17 +259,21 @@ let place nodes copies ~horizon (buf : Record.block) s =
   let rec loop i =
     if i < buf.length then begin
       let #(r,next) = Record.next buf ~scratch:s.scratch i in
-      (match r with
-       | Application (id,f,x) -> composite id Store.app f x 0
-       | Binder {id; kind; name; ty; body} ->
-           if name > !names then s.need <- Int.max s.need name;
-           composite id (match kind with Lambda -> Store.lam | Forall _ -> Store.pi) ty body 0
-       | Name_string {id; _} | Name_number {id; _} -> names := Int.max !names id; pass r
-       | Constant {id; levels; _} ->
+      (match r.#Record.kind with
+       | Apply -> composite r.#id Store.app r.#a r.#b 0
+       | Abstract kind ->
+           if r.#name > !names then s.need <- Int.max s.need r.#name;
+           composite r.#id (match kind with Lambda -> Store.lam | Forall _ -> Store.pi) r.#a r.#b 0
+       | Other r ->
            pass r;
-           leaf id (leaf_header (Store_node.const (-1) (if levels = [] then 0 else 1))) (-1)
-       | Json (`Assoc xs) -> pass r; json xs
-       | Json _ | Invalid _ -> pass r);
+           match r with
+           | Name_string {id; _} | Name_number {id; _} -> names := Int.max !names id
+           | Constant {id; levels; _} ->
+               leaf id (leaf_header (Store_node.const (-1) (if levels = [] then 0 else 1))) (-1)
+           | Json (`Assoc xs) -> json xs
+           | Json _ | Invalid _ -> ()
+           (* [Record.next] hands these over as numbers. *)
+           | Application _ | Binder _ -> raise Unwritable);
       s.records <- s.records + 1;
       loop next
     end in
@@ -427,7 +432,7 @@ let one_pass ~jobs ~size fill =
       | Name_number {id; prefix; index} -> name id prefix (Names.Number index)
       | Constant {id; name; levels} -> constant id name levels
       | Json (`Assoc [("const",`Assoc c); ("ie",`Int id)]) ->
-          (match List.assoc_opt "name" c, List.assoc_opt "us" c with
+          (match Reader.field "name" c, Reader.field "us" c with
            | Some (`Int name), Some (`List us) ->
                constant id name (List.map (function `Int u -> u | _ -> raise Unwritable) us)
            | _ -> raise Unwritable)

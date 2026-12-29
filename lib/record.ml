@@ -12,6 +12,21 @@ type t =
   | Json of Yojson.Basic.t
   | Invalid of string
 
+(* What [next] finds in a line. Nearly all are applications and binders:
+   their numbers are handed over as they are, with nothing allocated.
+   [a] and [b] are the function and argument, or the type and body;
+   [name] is a binder's. An [Other] record has its numbers itself. *)
+type kind = Apply | Abstract of abstraction | Other of t
+type item = #{ kind : kind; id : int; name : int; a : int; b : int }
+
+let other record = #{ kind = Other record; id = -1; name = -1; a = -1; b = -1 }
+
+(* The same as one value, for whoever keeps it. *)
+let boxed (i : item) = match i.#kind with
+  | Apply -> Application (i.#id,i.#a,i.#b)
+  | Abstract kind -> Binder { id = i.#id; kind; name = i.#name; ty = i.#a; body = i.#b }
+  | Other record -> record
+
 let binder_info = function
   | "implicit" -> Env.Implicit
   | "strictImplicit" -> Strict
@@ -87,19 +102,19 @@ let[@inline always] after s pos pattern =
   if not same then raise_notrace Fallback;
   pos + n
 
-(* Both binder forms have the same fields. Only a plain alphabetic
-   binderInfo can be read without unescaping a JSON string. *)
+(* The four words the exporter writes. Any other, or one with an escape,
+   goes through the general parser and [binder_info]. *)
+let info s i =
+  if i + 1 >= s.length then raise_notrace Fallback;
+  match Bytes.get s.data i, Bytes.get s.data (i+1) with
+  | 'd',_ -> #(Abstract (Forall Explicit), after s i "default")
+  | 'i','m' -> #(Abstract (Forall Implicit), after s i "implicit")
+  | 'i',_ -> #(Abstract (Forall Instance), after s i "instImplicit")
+  | _ -> #(Abstract (Forall Strict), after s i "strictImplicit")
+
+(* Both binder forms have the same fields. *)
 let binder s i =
-  let start = after s i {|{"binderInfo":"|} in
-  let rec stop j =
-    if j >= s.length then raise_notrace Fallback;
-    match Bytes.get s.data j with
-    | 'a'..'z' | 'A'..'Z' -> stop (j+1)
-    | '"' -> j
-    | _ -> raise_notrace Fallback
-  in
-  let j = stop start in
-  let info = binder_info (Bytes.sub_string s.data start (j-start)) in
+  let #(info,j) = info s (after s i {|{"binderInfo":"|}) in
   let #(body,k) = number s (after s j {|","body":|}) in
   let #(name,k) = number s (after s k {|,"name":|}) in
   let #(ty,k) = number s (after s k {|,"type":|}) in
@@ -181,53 +196,58 @@ let fallback s scratch start =
   | #(v,stop) when stop >= s.length || Bytes.unsafe_get s.data stop = '\n' -> #(Json v,stop+1)
   | #(_,_) | exception Fallback -> general s scratch start
 
-let finish s pos suffix record =
+(* Where the line after a record starts. *)
+let finish s pos suffix =
   let stop = after s pos suffix in
   if stop < s.length && Bytes.get s.data stop <> '\n' then raise_notrace Fallback;
-  #(record,stop+1)
+  stop+1
 
 (* Only literals, digits and letters can match here. None can cross
    a newline. Only the general parser needs to find and copy a line. *)
-let next s ~scratch start =
-  if start + 2 >= s.length then fallback s scratch start else
+let next s ~scratch start : #(item * int) =
+  let slowly () = let #(record,next) = fallback s scratch start in #(other record,next) in
+  if start + 2 >= s.length then slowly () else
   try
     match Bytes.get s.data (start+2) with
     | 'a' ->
         let #(arg,i) = number s (after s start {|{"app":{"arg":|}) in
         let #(fn,j) = number s (after s i {|,"fn":|}) in
         let #(id,k) = number s (after s j {|},"ie":|}) in
-        finish s k "}" (Application (id,fn,arg))
+        #(#{ kind = Apply; id; name = -1; a = fn; b = arg }, finish s k "}")
     | 'f' ->
         let #(info,body,name,ty,i) = binder s (after s start {|{"forallE":|}) in
         let #(id,j) = number s (after s i {|},"ie":|}) in
-        finish s j "}" (Binder {id; kind=Forall info; name; ty; body})
+        #(#{ kind = info; id; name; a = ty; b = body }, finish s j "}")
     | 'i' when start + 3 < s.length && Bytes.get s.data (start+3) = 'e' ->
         let #(id,i) = number s (after s start {|{"ie":|}) in
         let #(_,body,name,ty,j) = binder s (after s i {|,"lam":|}) in
-        finish s j "}}" (Binder {id; kind=Lambda; name; ty; body})
+        #(#{ kind = Abstract Lambda; id; name; a = ty; b = body }, finish s j "}}")
     | 'i' ->
         let #(id,i) = number s (after s start {|{"in":|}) in
         if i + 3 >= s.length then raise_notrace Fallback;
         if Bytes.get s.data (i+2) = 's' then begin
           let #(prefix,j) = number s (after s i {|,"str":{"pre":|}) in
           let #(part,k) = plain_string s (after s j {|,"str":"|}) in
-          finish s k "}}" (Name_string {id; prefix; part})
+          let next = finish s k "}}" in
+          #(other (Name_string {id; prefix; part}), next)
         end else begin
           let #(index,j) = number s (after s i {|,"num":{"i":|}) in
           let #(prefix,k) = number s (after s j {|,"pre":|}) in
-          finish s k "}}" (Name_number {id; prefix; index})
+          let next = finish s k "}}" in
+          #(other (Name_number {id; prefix; index}), next)
         end
     | 'c' ->
         let #(name,i) = number s (after s start {|{"const":{"name":|}) in
         let #(levels,j) = levels s (after s i {|,"us":|}) in
         let #(id,k) = number s (after s j {|},"ie":|}) in
-        finish s k "}" (Constant {id; name; levels})
-    | _ -> fallback s scratch start
-  with Fallback -> fallback s scratch start
+        let next = finish s k "}" in
+        #(other (Constant {id; name; levels}), next)
+    | _ -> slowly ()
+  with Fallback -> slowly ()
 
 let decode line =
   let scratch = Buffer.create 256 in
   if String.contains line '\n' then json scratch line else
   let block = {data=Bytes.of_string line; length=String.length line} in
-  let #(record,_) = next block ~scratch 0 in
-  record
+  let #(item,_) = next block ~scratch 0 in
+  boxed item

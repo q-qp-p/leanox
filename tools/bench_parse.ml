@@ -35,7 +35,7 @@ let () =
         let rec loop i =
           if i < n then begin
             let #(r,next) = Record.next block ~scratch i in
-            (match r with Record.Json _ | Invalid _ -> incr fallbacks | _ -> ());
+            (match r.#Record.kind with Other (Json _ | Invalid _) -> incr fallbacks | _ -> ());
             incr count; loop next
           end in
         loop 0;

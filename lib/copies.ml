@@ -35,6 +35,11 @@ external unreserve : words -> unit = "leanox_unreserve"
 (* Write a word if it is 0; what was there before. *)
 external claim : words -> (int [@untagged]) -> (int64 [@unboxed]) -> (int64 [@unboxed])
   = "leanox_claim_boxed" "leanox_claim" [@@noalloc]
+(* A key's word travels unboxed: a boxed one would be allocated for every
+   term looked for. *)
+type word = int64_u
+external box : word -> int64 = "%box_int64"
+external unbox : int64 -> word = "%unbox_int64"
 external popcount : (int [@untagged]) -> (int [@untagged])
   = "leanox_popcount_boxed" "caml_int_popcnt_untagged_to_untagged" [@@noalloc] [@@builtin]
 
@@ -72,7 +77,8 @@ let[@inline] get (a : words) i = Bigarray.Array1.unsafe_get a i
 
 (* The term with this key that got here first. [latest] is the first copy
    of its latest part. *)
-let find t term ~latest parts reads =
+let find t term ~latest (parts : word) reads =
+  let parts = box parts in
   let mine = Int64.(logor (logor (of_int reads) (shift_left (of_int term) 32)) min_int) in
   let h = Int64.(mul (logxor parts (mul (of_int reads) 0x9E3779B97F4A7C15L)) 0xD6E8FEB86659FD93L) in
   let home = Int64.(to_int (logxor h (shift_right_logical h 32))) in
@@ -106,7 +112,7 @@ let first t nodes term =
   if k = S.bound then variable
   else if h lsr S.range_shift <> 0 && all land S.beyond = 0 && popcount all <= most then begin
     let[@inline] key kind x y =
-      Int64.(logor (of_int (x lor (y lsl 31))) (shift_left (of_int kind) 62)) in
+      unbox Int64.(logor (of_int (x lor (y lsl 31))) (shift_left (of_int kind) 62)) in
     let x = word term 1 and y = word term 2 in
     (* Of two parts' first copies, the later one that is no variable. *)
     let[@inline] later a b = if a = variable then b else if b = variable then a else Int.max a b in

@@ -145,6 +145,23 @@ let () =
     [app "01"; app "-1"; app "12345678901234567"; app "1.2"; app "0" ^ " ";
      app "0" ^ "x"; app "0" ^ app "1"]
 
+(* The binder words that are read in place, others like them, and the
+   general parser agree on what they mean. *)
+let () =
+  List.iter (fun (word,info) ->
+    let line = Printf.sprintf
+      {|{"forallE":{"binderInfo":"%s","body":3,"name":1,"type":2},"ie":4}|} word in
+    let kind = match Record.decode line with
+      | Binder {id=4; kind; name=1; ty=2; body=3} -> kind
+      | Json (`Assoc [("forallE",v); ("ie",`Int 4)]) ->
+          (match Reader.get v "binderInfo" with
+           | `String word -> Forall (Record.binder_info word) | _ -> failwith "binder word lost")
+      | _ -> failwith "binder misread" in
+    if kind <> Forall info then failwith ("binder word " ^ word))
+    Env.["default",Explicit; "implicit",Implicit; "instImplicit",Instance;
+         "strictImplicit",Strict; "defaulted",Explicit; "impl",Explicit; "inst",Explicit;
+         "strict",Explicit; "i",Explicit; "",Explicit; "other",Explicit]
+
 (* Overlapping native-word comparisons must inspect every literal byte,
    and must never see leftover bytes beyond the live end of a block. *)
 let () =
@@ -153,7 +170,7 @@ let () =
   let scratch = Buffer.create 128 in
   let fallback data length =
     let #(r,_) = Record.next Record.{data;length} ~scratch 0 in
-    match r with Json _ | Invalid _ -> () | _ -> failwith "accepted a broken literal" in
+    match Record.boxed r with Json _ | Invalid _ -> () | _ -> failwith "accepted a broken literal" in
   String.iteri (fun i c ->
     let data = Bytes.of_string line in
     fallback data i;
