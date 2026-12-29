@@ -234,16 +234,24 @@ let rec to_level w l : Level.t =
   else if k = S.imax then Imax (to_level w a,to_level w b)
   else Param (string_of_int a)
 
+(* Whether a level is 0 whatever its parameters are. This is most of
+   what is asked about levels. *)
+let rec level_is_zero w l =
+  l = 0 || begin
+    let k = lkind w l in
+    let zero i = level_is_zero w w.lvls.(3*l+i) in
+    if k = S.max then zero 1 && zero 2 else k = S.imax && zero 2
+  end
+
 let level_eq w a b =
-  a = b || begin
-    let lo = min a b and hi = max a b in
+  let lo = min a b and hi = max a b in
+  lo = hi || if lo = 0 then level_is_zero w hi else begin
     let m = Int_table.find w.level_eqs lo hi 0 in
     if m >= 0 then m = 1 else begin
       let r = Edition.level_equal w.store.edition (to_level w a) (to_level w b) in
       Int_table.add w.level_eqs lo hi 0 (if r then 1 else 0); r
     end
   end
-let level_is_zero w l = level_eq w l 0
 
 (* Level lists are cons cells. List 0 is empty. *)
 let cons w head tail =
