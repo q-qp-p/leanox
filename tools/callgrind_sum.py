@@ -3,7 +3,7 @@
 valgrind --tool=callgrind --callgrind-out-file=cg.out leanox check -j 1 FILE
 callgrind_annotate --auto=no --threshold=100 cg.out | python3 -I tools/callgrind_sum.py
 
-Linux only, and about 40 times slower than a plain run."""
+Linux only, and about 30 times slower than a plain run."""
 import re,sys,collections
 F=collections.Counter(); T=0
 for l in sys.stdin:
