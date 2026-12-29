@@ -8152,3 +8152,28 @@ workers start.
 Larger blocks do not cure the second cause. `input` never gives more than
 64 KB, so asking for more had changed nothing. With blocks really filled,
 256 KB x 16 still leaves 34 million terms to one domain, 1 MB x 16 leaves 30.
+
+## Where the instructions go, beside PluPlu (2026-12-29)
+
+One Mac (M1 Max, 4 workers, busy), Mathlib 4.38, one run each:
+
+| | PluPlu 652facb | LeanOx c746519 |
+| --- | ---: | ---: |
+| Reading | 2.9 s | 11.0 s |
+| Checking | 11.2 s | 28.2 s |
+| Instructions, all | 231 G | 716 G |
+| Steps: values and types not found in a table | 225 M | 190 M |
+
+LeanOx's reading alone is 179 G, so checking takes about 537 G. The kernels
+do about as many steps, though they do not count them quite alike. So the
+gap is the cost of a step, about three times PluPlu's, and not the work
+avoided. The samples are spread out: eval_term 14%, intern_run 11%,
+closure_of 8%, infer and compute 6% each, universe levels and constants
+about 10%, the collector 8%.
+
+Tried and dropped, on Lean's export:
+
+- Going through a domain and the argument's type side by side before the
+  domain is evaluated (PluPlu dd2ceab): 8% fewer evaluations that miss, but
+  0.9% more instructions, since the value nearly always exists already.
+- A front table for closed terms four times as large: no change.

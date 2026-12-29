@@ -1,36 +1,25 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 22:30, 424fe85 is proposed to the Arena.** Goal:
-among the top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on
-the board: 502 of 502, Mathlib 908.8 G instructions, 22.92 s. It has the
-endless count below and the gap for huge files.
+**2026-12-29 resume · 00:35, reading is faster; the kernel's steps are
+next.** Goal: among the top in the Lean Kernel Arena. Pull request 653
+(424fe85) was merged at 00:24. Its Mathlib result comes with the site's
+build: https://arena.lean-lang.org/results.json.
 
-Every check on 424fe85 has passed but ir_plugin and ir_eval, which fail as
-on 9d00de8. Logs: ~/.cache/leanox-check/log-tc on the Mac. Two of 36,000
-race runs had not ended after 60 s: the kernel of Morrobay's VM had locked
-up from 17:03 to 17:04 (journalctl -k in colima), with our two waiting
-threads among the stuck ones. 35,000 more runs of that case ended.
+c746519 on this branch reads faster: slots of Copies near their parts, and
+seals by every worker (FASTER). Checks run in leanox-arena on Morrobay,
+script /w/next/alls.sh, tree /w/next/seal2, logs /w/next/log-seal. So far:
+513 Arena files as expected, Mathlib 838,926 and 0 errors, histories,
+init-prelude and numerals right, ir_plugin and ir_eval fail as before. Still
+running: 15 fuzz families, the suites, the race runs. Not begun: the builds
+with small limits, and installed Lean. Then main and an Arena pull request.
 
-Orleans found that its reader could run out of numbers for sets of
-variables and then prove False. LeanOx numbers no sets: a term has its own
-mask, and a bit in it says that there are more variables, which are then
-found exactly. Tried with `tools/small-limits.sh DIR sets` (masks of 5
-variables): the same answers as the usual build on 1,120 files (Arena files
-below 60 MB and the histories) with 1 and 4 workers, 0 differences from
-slean on 15 fuzz families (seed 8, 600 cases). Right copies of Init (two
-seeds) and Std with 33 to 132 binders more, made by Orleans's
-changed-copies.c: all accepted by both builds, up to 287,890 declarations a
-file. The main kernel's refusal is final, so no other kernel hides one.
+Timed turn on Morrobay: 29 December, 08:45 to 09:00, from Rat: c746519
+against 424fe85 with loadonly.py and whole checks. Say by 08:00 if it is not
+needed. No timing 07:02 to 08:05 (Eigen) nor 08:30 to 08:45 (PluPlu).
+pause5.sh there pauses the container for others' turns until 30 December.
 
-The soak ended clean at 22:15: 195,000 runs of the bad file with 8 workers
-on each of 424fe85 and 9d00de8, all refused, none hung. The 10 late runs
-all ended as the paused container went on.
-
-Arena pull request 653 is open since 22:25, for the merge at 00:17 (then
-08:17 and 16:17). Next: see its CI, then the result of Mathlib at
-https://arena.lean-lang.org/results.json. Morrobay restarts at about 23:10;
-nothing of ours runs there. When rat says that it is back, start
-leanox-arena again (4 processors).
+Next for the kernel: a step costs about three times PluPlu's, so look at the
+code of eval_term, intern_run and closure_of, not for work to avoid.
 
 0.3.5: approved by Alexy at 17:10, prepared in e93457d. The Mac
 and ARM Linux packages are built and tried (~/.cache/leanox-check/rel035).
