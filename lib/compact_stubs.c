@@ -6,6 +6,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 #include <stdlib.h>
+#include <caml/alloc.h>
 #include <caml/mlvalues.h>
 #include <caml/bigarray.h>
 #include <caml/fail.h>
@@ -227,12 +228,18 @@ intnat caml_int_popcnt_untagged_to_untagged(intnat x) { return __builtin_popcoun
 value leanox_ctz_boxed(value x) { return Val_long(caml_int64_ctz_unboxed_to_untagged(Int64_val(x))); }
 value leanox_popcount_boxed(value x) { return Val_long(caml_int_popcnt_untagged_to_untagged(Long_val(x))); }
 
-/* Claim a free word of an off-heap array: 0 becomes [v] for one caller. */
-intnat leanox_claim(value a, intnat i, int64_t v) {
-  int64_t free = 0;
-  return __atomic_compare_exchange_n((int64_t *)Caml_ba_data_val(a) + i, &free, v, 0,
-                                     __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+/* Claim a free word of an off-heap array: 0 becomes [v] for one caller.
+   Returns what was there, 0 to that caller. Readers of a new array go
+   through here too: Linux gives a page that is first read a shared page
+   of zeros, and the first write must then replace it and interrupt every
+   other processor. For the table of [Copies] on Mathlib that took 55 s
+   of system time. */
+int64_t leanox_claim(value a, intnat i, int64_t v) {
+  int64_t there = 0;
+  __atomic_compare_exchange_n((int64_t *)Caml_ba_data_val(a) + i, &there, v, 0,
+                              __ATOMIC_RELAXED, __ATOMIC_RELAXED);
+  return there;
 }
 value leanox_claim_boxed(value a, value i, value v) {
-  return Val_long(leanox_claim(a, Long_val(i), Int64_val(v)));
+  return caml_copy_int64(leanox_claim(a, Long_val(i), Int64_val(v)));
 }

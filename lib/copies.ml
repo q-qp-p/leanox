@@ -25,7 +25,8 @@ type t = { slots : words; mask : int }
 
 external reserve : int -> words = "leanox_reserve64"
 external unreserve : words -> unit = "leanox_unreserve"
-external claim : words -> (int [@untagged]) -> (int64 [@unboxed]) -> (int [@untagged])
+(* Write a word if it is 0; what was there before. *)
+external claim : words -> (int [@untagged]) -> (int64 [@unboxed]) -> (int64 [@unboxed])
   = "leanox_claim_boxed" "leanox_claim" [@@noalloc]
 external popcount : (int [@untagged]) -> (int [@untagged])
   = "leanox_popcount_boxed" "caml_int_popcnt_untagged_to_untagged" [@@noalloc] [@@builtin]
@@ -67,11 +68,10 @@ let find t term parts reads =
   let rec look k =
     if k = tries then term else begin
       let p = 2 * ((home + k) land t.mask) in
-      let there = get t.slots p in
-      if Int64.equal there 0L then
-        if claim t.slots p parts <> 0 then begin
-          Bigarray.Array1.unsafe_set t.slots (p+1) mine; term
-        end else look k   (* another domain has it now *)
+      let there = claim t.slots p parts in
+      if Int64.equal there 0L then begin
+        Bigarray.Array1.unsafe_set t.slots (p+1) mine; term
+      end
       else if Int64.equal there parts then begin
         let second = ref (get t.slots (p+1)) in
         while Int64.equal !second 0L do Domain.cpu_relax (); second := get t.slots (p+1) done;
