@@ -146,7 +146,9 @@ let create ?(crowded=false) store = S.check_numbers store; {
   evaluated = Frame_cache.create (if crowded then 14 else 15);
   typed = Frame_cache.create (if crowded then 13 else 14);
   infers = Memo_cache.create (if crowded then 13 else 15);
-  session = 1 lsl 18;
+  (* A longer session forgets less and does less work, but past this size
+     it reaches out of the processor's cache and takes longer. *)
+  session = 1 lsl 20;
   equal = Int_table.create 11; closed = Int_table.create 12; front = Ints.make (3 * (front_mask + 1)) (-1);
   masks = Int_table.create 10; wides = Int_table.create 8;
   arena = S.arena (); arena_wides = Int_table.create 4;

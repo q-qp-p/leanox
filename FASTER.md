@@ -8311,3 +8311,8 @@ of its count is reading, against about 42 G here. Two of its habits, tried:
 
   Medians of three. Eight times larger caches for open and closed terms save
   4% of the misses and take 12% more time.
+
+So sessions now hold 2^20 values. On all of Mathlib with 4 workers, three
+rounds: kernel 39.2, 38.5 and 38.7 s against 40.4, 40.6 and 38.2 with 2^18, and
+6.5 GB against 6.1. A lazier collector as well (`o=400`): 39.6, 38.5 and 37.2 s
+and 7.5 GB. Not worth the memory.

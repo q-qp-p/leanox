@@ -219,7 +219,7 @@ masks.
 1. Workers reuse facts across declarations even when scheduling takes
    them backwards in the order. The kernel checks the visibility of
    whole terms before consulting inference caches. A worker drops its
-   session after 2^18 values.
+   session after 2^20 values.
 2. Free variables are reused. Going under a binder of the same type again yields the same variable unless that one is still in scope, so what was learnt about the body the first time still applies.
 3. An argument that the function's codomain does not mention is never evaluated. The support mask of the codomain decides. Most arguments of a proof are proofs, which no type mentions, so most of a proof term is checked without being evaluated.
 4. A closure keeps exactly the values its term reads. The store's support mask covers 30 variables; for a wider term `wide_support` finds a 60-variable mask, and [Far_reads](lib/far_reads.ml) lists the variables beyond that. Exact reads matter: an upper bound would tell apart closures that differ only in variables they never read. `LEANOX_TRACE=1` prints the heads of every comparison that misses the cache, for diffing against slean.
