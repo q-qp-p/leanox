@@ -157,7 +157,13 @@ generator on large symbolic recursions. Repeat the
 [comparison](bench/astra1/reader.txt) on isolated Linux cores
 before deciding whether to submit.
 
-**Submitted, 2026-12-27.** Commit 9d00de8 is proposed to the Arena (pull
+**Submitted, 2026-12-28.** Commit 424fe85 is proposed to the Arena (pull
+request 653): Mathlib in 714 G instructions against 990 on the Mac. On
+x86 Linux checking takes 22.4 s against 27.1, but reading 18.2 against
+13.3, so the whole time is the same. It also closes the gap for huge files
+and the endless count of `Nat.zero`. Next is the time to read.
+
+**Submitted, 2026-12-27.** Commit 9d00de8 is on the Arena (pull
 request 635): 14.6% fewer instructions than 0.3.4 on Mathlib, 5% less time
 than 0.3.3 on x86 Linux, all 502 scored files right. The six accepts from
 slean's shapes are recovered. Next is the kernel's own work.

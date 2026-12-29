@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 19:25, 424fe85 is ready but for a soak.** Goal:
+**2026-12-28 resume · 22:30, 424fe85 is proposed to the Arena.** Goal:
 among the top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on
 the board: 502 of 502, Mathlib 908.8 G instructions, 22.92 s. It has the
 endless count below and the gap for huge files.
@@ -22,15 +22,19 @@ seeds) and Std with 33 to 132 binders more, made by Orleans's
 changed-copies.c: all accepted by both builds, up to 287,890 declarations a
 file. The main kernel's refusal is final, so no other kernel hides one.
 
-Next: a soak of 424fe85 and 9d00de8 until 22:15 (soak.py, results in
-/w/next/log-soak; gdb shows where a run hangs). If it is clean, open the
-Arena pull request by 23:00: ready in ~/.cache/leanox-check/arena-pr, text
-in pr-body.md beside it. Morrobay restarts at about 23:10; then start
+The soak ended clean at 22:15: 195,000 runs of the bad file with 8 workers
+on each of 424fe85 and 9d00de8, all refused, none hung. The 10 late runs
+all ended as the paused container went on.
+
+Arena pull request 653 is open since 22:25, for the merge at 00:17 (then
+08:17 and 16:17). Next: see its CI, then the result of Mathlib at
+https://arena.lean-lang.org/results.json. Morrobay restarts at about 23:10;
+nothing of ours runs there. When rat says that it is back, start
 leanox-arena again (4 processors).
 
-0.3.5: approved by Alexy at 17:10, prepared in e93457d. The Mac package is
-built. Needed: the ARM Linux package (container leanox-linux-dev), and
-Alexy's word for one cloud run for x86-64. main waits at d4ddb85 until
+0.3.5: approved by Alexy at 17:10, prepared in e93457d. The Mac
+and ARM Linux packages are built and tried (~/.cache/leanox-check/rel035).
+Needed: Alexy's word for one cloud run for x86-64. main waits at d4ddb85 until
 then, since the version commit links to the release.
 
 False proofs others found, all refused by 9d00de8 and 71056b7: PluPlu's
@@ -42,7 +46,7 @@ All builds and tests run in leanox-arena on Morrobay: 4 processes, nice
 10, a memory limit each, the whole process group killed at a timeout, and
 nothing while ~/.bench-turn exists there. On the Mac only editing.
 
-For Alexy to decide: 0.3.3, 0.3.4 and main have the gap for huge files.
+Every release up to 0.3.4 has the gap for huge files; main does not.
 
 ## 2026-12-28 · Reading was slow on Linux
 
