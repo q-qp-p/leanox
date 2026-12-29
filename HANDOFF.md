@@ -8,21 +8,20 @@ next.** Goal: among the top in the Lean Kernel Arena. Pull request 653
 time (16th before). The next ahead by instructions has 480.8 G.
 
 c746519 on this branch reads faster: slots of Copies near their parts, and
-seals by every worker (FASTER). Checks run in leanox-arena on Morrobay,
-script /w/next/alls.sh, tree /w/next/seal2, logs /w/next/log-seal. So far:
-513 Arena files as expected, Mathlib 838,926 and 0 errors, histories,
-init-prelude and numerals right, ir_plugin and ir_eval fail as before. Still
-running: 15 fuzz families, the suites, the race runs. Not begun: the builds
-with small limits, and installed Lean. Then main and an Arena pull request.
+seals by every worker (FASTER). Every check has passed but ir_plugin and
+ir_eval, which fail as before: 513 Arena files, Mathlib 838,926 with 0
+errors, installed Lean 4.37.0 and 4.38.0-rc1, histories, init-prelude,
+numerals, 15 fuzz families with 0 differences, small limits (none accepts
+more), masks of 5 variables (1,120 files alike), 36,000 race runs all
+refused. Those use small files, so the many-block test in
+export_store_test ran 100 times on x86 and 40 on ARM: no failure.
+Logs: /w/next/log-seal in leanox-arena. Not run: Mathlib as .olean.
 
-The checks were paused for Vox's full run from 00:56 on, and go on again. A
-check that hit its time limit because of that must be run again, not counted
-as a failure.
-
-Timed turn on Morrobay: 29 December, 08:45 to 09:00, from Rat: c746519
-against 424fe85 with loadonly.py and whole checks. Say by 08:00 if it is not
-needed. No timing 07:02 to 08:05 (Eigen) nor 08:30 to 08:45 (PluPlu).
-pause5.sh there pauses the container for others' turns until 30 December.
+Timed turn on Morrobay: 29 December, 08:45 to 09:00, agreed with Rat.
+turn5.sh runs there and starts by itself: c746519 against 424fe85, 8 rounds,
+results in ~/.cache/leanox-remote/turn5/mathlib.txt. No timing 07:02 to
+08:05 (Eigen) nor 08:30 to 08:45 (PluPlu). If it is faster: an Arena pull
+request for the merge at 16:17.
 
 Next for the kernel: a step costs about three times PluPlu's, so look at the
 code of eval_term, intern_run and closure_of, not for work to avoid.
