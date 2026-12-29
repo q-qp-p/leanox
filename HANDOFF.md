@@ -1,22 +1,29 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 16:10, reading repaired, checks running.** Goal:
-among the top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on
-the board: 502 of 502, Mathlib 908.8 G instructions, 22.92 s. It has the
-endless count below. Next entry: 00:17, so the pull request must be open by
-23:17, with every check passed on its exact commit and faster by the clock.
+**2026-12-28 resume · 17:56, one check not clean.** Goal: among the top in
+the Lean Kernel Arena. Pull request 635 (9d00de8) is on the board: 502 of
+502, Mathlib 908.8 G instructions, 22.92 s. It has the endless count below.
+Next entry: 00:17; the pull request must be open by 23:00, and Morrobay
+restarts at about 23:10. Alexy: always commit and update main; release
+0.3.5 once the checks have passed (approved 17:10).
 
-The candidate is 424fe85 (later commits change only notes). ff5fd47 passed
-every check but was slower on Linux: 46.3 s against 36.4 (next section).
-424fe85 repairs that. Every check is running on it now, in leanox-arena on
-Morrobay: /w/next/allc.sh then lastc.sh, tree /w/next/tc, logs
-/w/next/log-tc, progress /w/next/allc.log; finished when
-log-tc/last.done exists. Expected to fail: only new_ir_plugin and
-new_ir_eval (and so suites), which run stock Lean on Linux and fail alike
-on 9d00de8. To mend, not urgent. Not to be run: the installed Mathlib.
+The candidate is 424fe85. All checks on it have ended (Morrobay,
+~/.cache/leanox-remote/log-tc). Clean: 513 Arena files, Mathlib, 614
+histories, 15 fuzz families, numerals, tiny limits, the installed library
+of 4.37.0 and 4.38.0-rc1. ir_plugin and ir_eval fail as on 9d00de8.
 
-Still to do for the entry: a timed turn on Morrobay against 9d00de8, asked
-of rat. The logs of ff5fd47 are in ~/.cache/leanox-check/ff5fd47 on the Mac.
+**Not clean:** of 36,000 race runs, 2 of def-undeclared-universe-sort with
+8 workers had not ended after 60 s. None was accepted. 26,500 more runs of
+it ended, with 2 or 8 checkers at a time. 424fe85 changes only reading, and
+one worker reads this file of 5 KB, so the cause is older or outside. Not
+known yet. A soak of 424fe85 and 9d00de8 runs until 22:15
+(/w/next/soak.py, /w/next/log-soak; gdb shows where a run hangs).
+No entry and no release before this is understood.
+
+18:07 to 18:22: turn4.sh times 424fe85 against 9d00de8 on Mathlib
+(~/.cache/leanox-remote/turn4). 0.3.5 is prepared in e93457d on the working
+branch; main waits at d4ddb85 since its links need the release. Needed from
+Alexy: one cloud run for the x86-64 Linux package.
 
 False proofs others found, all refused by 9d00de8 and 71056b7: PluPlu's
 false_get_zero, a polymorphic Bool.true (lean4 #16780), an index called a
