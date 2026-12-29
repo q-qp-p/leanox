@@ -8177,3 +8177,31 @@ Tried and dropped, on Lean's export:
   domain is evaluated (PluPlu dd2ceab): 8% fewer evaluations that miss, but
   0.9% more instructions, since the value nearly always exists already.
 - A front table for closed terms four times as large: no change.
+
+## Every instruction of a check of Init, counted (2026-12-29)
+
+Callgrind on x86 Linux, one worker, c746519, summed by
+[callgrind_sum.py](tools/callgrind_sum.py). 34.6 G instructions, for 37.2 M
+evaluations (7.2 M not found in a table) and 11.1 M inferences (2.8 M).
+
+| Part | Instructions | Share |
+| --- | ---: | ---: |
+| Kernel (Nbe) | 21.0 G | 61% |
+| Parsing (Record) | 3.4 G | 10% |
+| Copies | 2.4 G | 7% |
+| Placing and sealing (Export_store) | 2.3 G | 7% |
+| Runtime and C, most of it the collector | 5.0 G | 14% |
+
+In the kernel nothing stands out: eval_term 3.6 G, intern_run 2.0,
+infer 1.8, compute and closure_of 1.2 each. 5.9 G of its 21.0 are attributed
+to the reads and writes of table words in Ints. One costs about eight
+instructions: two loads for the array and its data, the place, the load, and
+the tag of an OCaml integer. Loops load the data pointer again each time
+round.
+
+OxCaml's builtins for raw pointers (`caml_native_pointer_load_signed_int32`)
+compile to a single load, tried in a small file. A guess at what tables
+behind such pointers could save is a tenth of all instructions. It would
+give up the bigarray's safety for a pointer whose array must be kept alive.
+The collector is at most about another tenth. Neither alone, nor both,
+closes a gap of three times to PluPlu.

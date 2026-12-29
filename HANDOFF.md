@@ -23,8 +23,11 @@ results in ~/.cache/leanox-remote/turn5/mathlib.txt. No timing 07:02 to
 08:05 (Eigen) nor 08:30 to 08:45 (PluPlu). If it is faster: an Arena pull
 request for the merge at 16:17.
 
-Next for the kernel: a step costs about three times PluPlu's, so look at the
-code of eval_term, intern_run and closure_of, not for work to avoid.
+The kernel: callgrind on Init shows no hot spot (FASTER, "Every instruction").
+Candidates, each worth about a tenth at most: raw pointers under Ints, less
+work for the collector, a cheaper Record. More needs another design of the
+evaluator. Compare counts with PluPlu's on the same export before choosing:
+callgrind works in leanox-arena through nix (valgrind, perl).
 
 0.3.5: approved by Alexy at 17:10, prepared in e93457d. The Mac
 and ARM Linux packages are built and tried (~/.cache/leanox-check/rel035).
