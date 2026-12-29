@@ -8290,3 +8290,24 @@ rounds, medians:
 | 7c622ee | 29.35 s | 10.32 | 18.77 | 184.2 | 6.52 GB |
 
 By round, 7c622ee took 0.823 to 0.835 of 424fe85's time.
+
+PluPlu 652facb takes 48.2 G instructions for the same
+piece on one thread, reading included, where 8c67149 takes 172.8 G. About 9 G
+of its count is reading, against about 42 G here. Two of its habits, tried:
+
+- It keeps the checked type of an argument on the argument's value, and takes
+  the values of arguments from the application they belong to. A trial without
+  the care that would need (a value forgets what beta leaves out, and an
+  unchecked term may run on) skipped 15 M of 43 M lookups of types, but only
+  2.6% of the inferences that miss: 170.1 G, 1.6% less. Not worth a new
+  argument about soundness.
+- It forgets what it knows 8 times on this piece, LeanOx 153 times:
+
+| values in a session | instructions | evaluations that miss | values | kernel, 4 workers |
+| --- | ---: | ---: | ---: | ---: |
+| 2^18, now | 172.8 G | 37.7 M | 40.1 M | 14.9 s |
+| 2^20 | 168.9 G | 35.8 M | 35.3 M | 15.3 s |
+| 2^22 | valgrind failed | 34.1 M | 31.4 M | 16.8 s |
+
+  Medians of three. Eight times larger caches for open and closed terms save
+  4% of the misses and take 12% more time.
