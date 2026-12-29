@@ -1,29 +1,26 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 17:56, one check not clean.** Goal: among the top in
-the Lean Kernel Arena. Pull request 635 (9d00de8) is on the board: 502 of
-502, Mathlib 908.8 G instructions, 22.92 s. It has the endless count below.
-Next entry: 00:17; the pull request must be open by 23:00, and Morrobay
-restarts at about 23:10. Alexy: always commit and update main; release
-0.3.5 once the checks have passed (approved 17:10).
+**2026-12-28 resume · 18:35, 424fe85 is ready but for a soak.** Goal:
+among the top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on
+the board: 502 of 502, Mathlib 908.8 G instructions, 22.92 s. It has the
+endless count below and the gap for huge files.
 
-The candidate is 424fe85. All checks on it have ended (Morrobay,
-~/.cache/leanox-remote/log-tc). Clean: 513 Arena files, Mathlib, 614
-histories, 15 fuzz families, numerals, tiny limits, the installed library
-of 4.37.0 and 4.38.0-rc1. ir_plugin and ir_eval fail as on 9d00de8.
+Every check on 424fe85 has passed but ir_plugin and ir_eval, which fail as
+on 9d00de8. Logs: ~/.cache/leanox-check/log-tc on the Mac. Two of 36,000
+race runs had not ended after 60 s: the kernel of Morrobay's VM had locked
+up from 17:03 to 17:04 (journalctl -k in colima), with our two waiting
+threads among the stuck ones. 35,000 more runs of that case ended.
 
-**Not clean:** of 36,000 race runs, 2 of def-undeclared-universe-sort with
-8 workers had not ended after 60 s. None was accepted. 26,500 more runs of
-it ended, with 2 or 8 checkers at a time. 424fe85 changes only reading, and
-one worker reads this file of 5 KB, so the cause is older or outside. Not
-known yet. A soak of 424fe85 and 9d00de8 runs until 22:15
-(/w/next/soak.py, /w/next/log-soak; gdb shows where a run hangs).
-No entry and no release before this is understood.
+Next: a soak of 424fe85 and 9d00de8 until 22:15 (soak.py, results in
+/w/next/log-soak; gdb shows where a run hangs). If it is clean, open the
+Arena pull request by 23:00: ready in ~/.cache/leanox-check/arena-pr, text
+in pr-body.md beside it. Morrobay restarts at about 23:10; then start
+leanox-arena again (4 processors).
 
-18:07 to 18:22: turn4.sh times 424fe85 against 9d00de8 on Mathlib
-(~/.cache/leanox-remote/turn4). 0.3.5 is prepared in e93457d on the working
-branch; main waits at d4ddb85 since its links need the release. Needed from
-Alexy: one cloud run for the x86-64 Linux package.
+0.3.5: approved by Alexy at 17:10, prepared in e93457d. The Mac package is
+built. Needed: the ARM Linux package (container leanox-linux-dev), and
+Alexy's word for one cloud run for x86-64. main waits at d4ddb85 until
+then, since the version commit links to the release.
 
 False proofs others found, all refused by 9d00de8 and 71056b7: PluPlu's
 false_get_zero, a polymorphic Bool.true (lean4 #16780), an index called a
@@ -52,6 +49,11 @@ interrupt the other processors. 424fe85 claims first. CSLib on 4
 processors: system 11.2 to 2.6 s, load 10.5 to 7.7, wall 24.7 to 21.8,
 where 9d00de8 takes 23.1. Mathlib there: system 6.9 s; no fair wall time
 yet. Huge pages were suspected first; turning them off changed nothing.
+The second timed turn, 424fe85 against 9d00de8, 8 rounds, medians: wall
+40.9 s against 40.6, load 18.2 against 13.3, kernel 22.4 against 27.1,
+memory 6.5 GB against 5.1. Ratio by round 1.009. On the Mac, 4 workers,
+one run each: 714 G instructions against 990, 36.7 s against 42.8. So the
+next thing to win is the 5 s that finding the copies adds to reading.
 macOS did not show it, so new shared tables must be timed on Linux too.
 
 ## 2026-12-28 · Three repairs
