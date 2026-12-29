@@ -23,6 +23,25 @@ results in ~/.cache/leanox-remote/turn5/mathlib.txt. No timing 07:02 to
 08:05 (Eigen) nor 08:30 to 08:45 (PluPlu). If it is faster: an Arena pull
 request for the merge at 16:17.
 
+**Moving to Morrobay, 29 December 02:15.** Alexy travels with Capitola, so
+Rat copies this session to Morrobay. Nothing of ours runs on Capitola.
+- Running on Morrobay: turn5.sh (starts at 08:45 by itself), pause5.sh.
+  Nothing watches turn5.sh now: read ~/.cache/leanox-remote/turn5.log.
+- Open: the result of that turn; then an Arena pull request with c746519
+  for 16:17 (clone ~/.cache/leanox-check/arena-pr, remote `alexy` is the
+  fork); 0.3.5 waits for Alexy's word on one cloud run.
+- Folders outside the repository: ~/.cache/leanox-check (scripts in
+  remote/, packages of 0.3.5 in rel035/, arena-pr), ~/.cache/right-copies,
+  ~/src/lean/{exports,slean,gruszka}, ~/src/pluplu and ~/src/orleans to
+  read, the memory, the scratchpad (nothing in it is needed).
+- Tools: git, gh signed in to GitHub, ssh key for GitHub, opam switch
+  5.4.0+ox with yojson and zarith, elan with Lean 4.37.0 and 4.38.0-rc1,
+  python3, docker (container leanox-arena). Scripts here say `ssh morrobay`;
+  there the commands run without it.
+- Build again there: _build on Capitola is for Apple silicon. Tests on Apple
+  silicon and the Mac arm64 package cannot be repeated until Capitola is back;
+  the 0.3.5 packages for it are built.
+
 The kernel: callgrind on Init shows no hot spot (FASTER, "Every instruction").
 Candidates, each worth about a tenth at most: raw pointers under Ints, less
 work for the collector, a cheaper Record. More needs another design of the
