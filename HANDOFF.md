@@ -1,27 +1,22 @@
 # LeanOx development handoff
 
-**2026-12-28 resume · 10:50, soundness before speed.** Goal: among the
-top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on the board:
-502 of 502, Mathlib 908.8 G instructions, 22.92 s. Branch
-checkpoint/simp-index has the frames kernel and the repairs below. Next
-Arena entry: 00:17 at the earliest, only when every check has passed on
-the exact commit. To do on it: the suites, 614 histories, Arena files, 15
-fuzz families, Mathlib export and .olean, race runs of bad files with 2, 4
-and 8 workers. How far that is: next paragraph.
+**2026-12-28 resume · 16:10, reading repaired, checks running.** Goal:
+among the top in the Lean Kernel Arena. Pull request 635 (9d00de8) is on
+the board: 502 of 502, Mathlib 908.8 G instructions, 22.92 s. It has the
+endless count below. Next entry: 00:17, so the pull request must be open by
+23:17, with every check passed on its exact commit and faster by the clock.
 
-ff5fd47 (later commits change only notes) has passed, on Morrobay: 513
-Arena files and init-prelude, Mathlib, 614 histories, the fuzz families,
-PluPlu's numerals.py, and 36,000 runs of six bad files with 2, 4 and 8
-workers, all refused. In the suites only ir_plugin and ir_eval fail; both
-fail alike on 9d00de8, where they run stock Lean on Linux. To mend, not
-urgent. Lean's installed library passes for 4.37.0 and 4.38.0-rc1. Two
-builds with tiny limits (small-limits.sh) accept none of 506 Arena files
-that the usual one refuses. Not run on it: the installed Mathlib.
-Logs: ~/.cache/leanox-check/ff5fd47 on the Mac.
+The candidate is 424fe85 (later commits change only notes). ff5fd47 passed
+every check but was slower on Linux: 46.3 s against 36.4 (next section).
+424fe85 repairs that. Every check is running on it now, in leanox-arena on
+Morrobay: /w/next/allc.sh then lastc.sh, tree /w/next/tc, logs
+/w/next/log-tc, progress /w/next/allc.log; finished when
+log-tc/last.done exists. Expected to fail: only new_ir_plugin and
+new_ir_eval (and so suites), which run stock Lean on Linux and fail alike
+on 9d00de8. To mend, not urgent. Not to be run: the installed Mathlib.
 
-Next: at 15:20 turn3.sh on Morrobay times ff5fd47 against 9d00de8 on
-Mathlib; results in ~/.cache/leanox-remote/turn there. Submit for 00:17
-only if it is faster. The Arena's 9d00de8 has the endless count below.
+Still to do for the entry: a timed turn on Morrobay against 9d00de8, asked
+of rat. The logs of ff5fd47 are in ~/.cache/leanox-check/ff5fd47 on the Mac.
 
 False proofs others found, all refused by 9d00de8 and 71056b7: PluPlu's
 false_get_zero, a polymorphic Bool.true (lean4 #16780), an index called a
@@ -33,6 +28,24 @@ All builds and tests run in leanox-arena on Morrobay: 4 processes, nice
 nothing while ~/.bench-turn exists there. On the Mac only editing.
 
 For Alexy to decide: 0.3.3, 0.3.4 and main have the gap for huge files.
+
+## 2026-12-28 · Reading was slow on Linux
+
+The timed turn on Morrobay (Mathlib export, 8 workers, 7 rounds, medians):
+
+| | wall | load | kernel | user | system | memory |
+| --- | --: | --: | --: | --: | --: | --: |
+| 9d00de8 | 36.4 s | 11.0 | 25.1 | 234 | 5.5 | 5.1 GB |
+| ff5fd47 | 46.3 s | 25.9 | 20.2 | 219 | 61.1 | 6.5 GB |
+| ff5fd47, `o=400` | 45.4 s | 25.5 | 19.7 | 213 | 61.7 | 7.5 GB |
+
+The table of Copies was read before it was written. Linux maps a shared
+page of zeros on a first read, and the first write must replace it and
+interrupt the other processors. 424fe85 claims first. CSLib on 4
+processors: system 11.2 to 2.6 s, load 10.5 to 7.7, wall 24.7 to 21.8,
+where 9d00de8 takes 23.1. Mathlib there: system 6.9 s; no fair wall time
+yet. Huge pages were suspected first; turning them off changed nothing.
+macOS did not show it, so new shared tables must be timed on Linux too.
 
 ## 2026-12-28 · Three repairs
 
