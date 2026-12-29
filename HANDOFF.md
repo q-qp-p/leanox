@@ -1,52 +1,39 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 00:35, reading is faster; the kernel's steps are
-next.** Goal: among the top in the Lean Kernel Arena. Pull request 653
-(424fe85) was merged at 00:24 and is on the board: 502 of 502, Mathlib
-667.1 G instructions (908.8 before), 21.03 s (22.92), 6.4 GB (5.3). Of the
-34 that accept Mathlib it is 22nd by instructions, as before, and 14th by
-time (16th before). The next ahead by instructions has 480.8 G.
+**2026-12-29 resume · 03:25, on Morrobay.** Goal: among the top in the Lean
+Kernel Arena. The session moved from Capitola to this machine at 02:58; the
+old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
+native-frontend, five commits that exist only there: keep it).
 
-c746519 on this branch reads faster: slots of Copies near their parts, and
-seals by every worker (FASTER). Every check has passed but ir_plugin and
-ir_eval, which fail as before: 513 Arena files, Mathlib 838,926 with 0
-errors, installed Lean 4.37.0 and 4.38.0-rc1, histories, init-prelude,
-numerals, 15 fuzz families with 0 differences, small limits (none accepts
-more), masks of 5 variables (1,120 files alike), 36,000 race runs all
-refused. Those use small files, so the many-block test in
-export_store_test ran 100 times on x86 and 40 on ARM: no failure.
-Logs: /w/next/log-seal in leanox-arena. Not run: Mathlib as .olean.
+On the board: 424fe85 (pull request 653, merged 00:24). 502 of 502, Mathlib
+667.1 G instructions, 21.03 s, 6.4 GB; of the 34 that accept Mathlib 22nd by
+instructions, 14th by time. The next ahead has 480.8 G.
 
-Timed turn on Morrobay: 29 December, 08:45 to 09:00, agreed with Rat.
-turn5.sh runs there and starts by itself: c746519 against 424fe85, 8 rounds,
-results in ~/.cache/leanox-remote/turn5/mathlib.txt. No timing 07:02 to
-08:05 (Eigen) nor 08:30 to 08:45 (PluPlu). If it is faster: an Arena pull
-request for the merge at 16:17.
+Not on the board, in this order on checkpoint/simp-index:
+- c746519, near slots and seals by every worker. All checks passed but
+  ir_plugin and ir_eval, which fail as before (logs: /w/next/log-seal).
+- 9f8afbf, reading without an object for each record: 4% fewer instructions
+  on Init. Passed so far: reader_test, export_store_test, 513 Arena files as
+  expected. The full checks run in leanox-arena since 03:21: tree
+  /w/next/rd1, logs /w/next/log-rd1, /w/next/allr.log then lastr.log.
 
-**Moving to Morrobay, 29 December 02:15.** Alexy travels with Capitola, so
-Rat copies this session to Morrobay. Nothing of ours runs on Capitola.
-- Running on Morrobay: turn5.sh (starts at 08:45 by itself), pause5.sh.
-  Nothing watches turn5.sh now: read ~/.cache/leanox-remote/turn5.log.
-- Open: the result of that turn; then an Arena pull request with c746519
-  for 16:17 (clone ~/.cache/leanox-check/arena-pr, remote `alexy` is the
-  fork); 0.3.5 waits for Alexy's word on one cloud run.
-- Folders outside the repository: ~/.cache/leanox-check (scripts in
-  remote/, packages of 0.3.5 in rel035/, arena-pr), ~/.cache/right-copies,
-  ~/src/lean/{exports,slean,gruszka}, ~/src/pluplu and ~/src/orleans to
-  read, the memory, the scratchpad (nothing in it is needed).
-- Tools: git, gh signed in to GitHub, ssh key for GitHub, opam switch
-  5.4.0+ox with yojson and zarith, elan with Lean 4.37.0 and 4.38.0-rc1,
-  python3, docker (container leanox-arena). Scripts here say `ssh morrobay`;
-  there the commands run without it.
-- Build again there: _build on Capitola is for Apple silicon. Tests on Apple
-  silicon and the Mac arm64 package cannot be repeated until Capitola is back;
-  the 0.3.5 packages for it are built.
+Timed turn: 29 December, 08:45 to 09:00, agreed with Rat. turn6.sh (it
+replaced turn5.sh) starts by itself: 9f8afbf, c746519 and 424fe85, 6 rounds,
+results in ~/.cache/leanox-remote/turn6/mathlib.txt. pause5.sh pauses the
+container in the others' turns, until 30 December 00:00. No timing 07:02 to
+08:05 (Eigen) nor 08:30 to 08:45 (PluPlu).
 
-The kernel: callgrind on Init shows no hot spot (FASTER, "Every instruction").
-Candidates, each worth about a tenth at most: raw pointers under Ints, less
-work for the collector, a cheaper Record. More needs another design of the
-evaluator. Compare counts with PluPlu's on the same export before choosing:
-callgrind works in leanox-arena through nix (valgrind, perl).
+Then: if 9f8afbf is faster and its checks pass, an Arena pull request by about
+15:00 for the merge at 16:17 (clone ~/.cache/leanox-check/arena-pr, remote
+`alexy` is the fork; only `version` and `rev` change).
+
+Not possible until Capitola is back: tests on Apple silicon, the Mac arm64
+package. The packages of 0.3.5 for it are built.
+
+What is left in the kernel is spread out (FASTER, the last three sections).
+Raw pointers, vectors and a front test were tried or bounded: not worth it.
+Next candidates: one entry for a term's value and type, so that checking an
+argument looks once and not twice; less left for the collector while reading.
 
 0.3.5: approved by Alexy at 17:10, prepared in e93457d. The Mac
 and ARM Linux packages are built and tried (~/.cache/leanox-check/rel035).

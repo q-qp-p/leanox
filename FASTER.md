@@ -8201,7 +8201,43 @@ round.
 
 OxCaml's builtins for raw pointers (`caml_native_pointer_load_signed_int32`)
 compile to a single load, tried in a small file. A guess at what tables
-behind such pointers could save is a tenth of all instructions. It would
+behind such pointers could save is a tenth of all instructions (wrong: see
+the next section). It would
 give up the bigarray's safety for a pointer whose array must be kept alive.
 The collector is at most about another tenth. Neither alone, nor both,
 closes a gap of three times to PluPlu.
+
+## Reading without an object for each record (2026-12-29)
+
+Of the 95 million words a check of Init allocated, 78 were allocated while
+reading: an object for each of 5.9 M applications and 1.0 M binders, and a
+boxed 64-bit key for each term looked for among the copies. `Record.next` now
+returns an unboxed `item`, and the key is unboxed. Fields of JSON records are
+found by comparing strings, no longer by the polymorphic compare.
+
+| Init, one worker, x86 | c746519 | 9f8afbf |
+| --- | ---: | ---: |
+| Words allocated while reading | 78 M | 28 M |
+| Minor collections while reading | 92 | 44 |
+| Instructions, whole check (callgrind) | 34.60 G | 33.21 G |
+
+LeanOx beside PluPlu 652facb on the same export, both counted by callgrind:
+33.2 G against 10.3 G (13.4 G when clang compiles PluPlu). Values worked out
+7.23 M against 7.31 M, types 2.83 M against 2.07 M, but answers found again in
+a table about 38 M against 15 M.
+
+Measured and not built, or dropped:
+
+- Raw pointers under Ints, guessed at a tenth above. The guess was wrong. An
+  OCaml integer is tagged, and a bigarray access uses the tag in its address:
+  two loads. From a raw pointer the compiler shifts the index first, which is
+  two more instructions than it saves (compiled and read, x86).
+- The front table asked before anything else in eval_term: 33.09 G, 0.4%.
+- Vector instructions for hashing and comparing what a term reads. 23.5 M
+  lookups read about three variables each; 75% of them read only the last
+  eight of their frame. The loops cost about 7% of all instructions, and
+  vectors would leave part of that, need certain processors, and need a second
+  path for the other terms.
+- Evaluating an argument before it is checked, as PluPlu does to have the
+  values of its parts: a term that is not yet known to be well typed could
+  run on.
