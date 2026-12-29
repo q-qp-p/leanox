@@ -10,8 +10,9 @@ open Std.Internal.UV
 
 -- This query covers the whole process. Run it in a fresh runner.
 private def sample (label : String) : IO String := do
-  -- Let libuv finish closing handles from the preceding operation.
-  IO.sleep 5
+  -- Let libuv finish closing handles from the preceding operation. On a
+  -- busy machine 5 ms was too little for stock Lean.
+  IO.sleep 50
   return s!"{label}={← Loop.alive}"
 
 public def loopActivity (n : Nat) : IO String := do

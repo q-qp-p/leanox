@@ -14,10 +14,9 @@ Not on the board, in this order on checkpoint/simp-index:
 - 9f8afbf, reading without an object for each record. Checked in full.
 - f14843e, closed values by substitution, memset. Checked in full.
 - 7c622ee, shared substitutions. Checked in full (/w/next/log-ps3). In the
-  suites ir_eval stopped earlier than usual, once: loopActivity said "canceled
-  once=false" where Lean says true. The same test alone, and the suites of
-  8c67149, passed that point. Probably a timer that ran out first on a busy
-  machine; to be repeated.
+  suites ir_eval stopped earlier than usual, once: stock Lean's event loop had
+  not settled in the 5 ms loopActivity gave it. LeanOx's answer was right. The
+  test now waits 50 ms.
 - whether a level is zero, asked directly: tree /w/next/lz. The reader's
   tests and the 513 Arena files pass; the full checks run (log-lz).
 "Checked in full" always leaves ir_plugin and ir_eval, which fail on Linux as
