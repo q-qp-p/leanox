@@ -15,10 +15,9 @@ init-prelude and numerals right, ir_plugin and ir_eval fail as before. Still
 running: 15 fuzz families, the suites, the race runs. Not begun: the builds
 with small limits, and installed Lean. Then main and an Arena pull request.
 
-Paused since 00:56 for Vox's full run, at Rat's request: the last line of
-~/.cache/leanox-remote/pause5.quiet on Morrobay holds the container. Take it
-out when Rat says that Vox has ended. A check that hits its time limit
-because of the pause must be run again, not counted as a failure.
+The checks were paused for Vox's full run from 00:56 on, and go on again. A
+check that hit its time limit because of that must be run again, not counted
+as a failure.
 
 Timed turn on Morrobay: 29 December, 08:45 to 09:00, from Rat: c746519
 against 424fe85 with loadonly.py and whole checks. Say by 08:00 if it is not
