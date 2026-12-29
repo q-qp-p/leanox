@@ -2,8 +2,10 @@
 
 **2026-12-29 resume · 00:35, reading is faster; the kernel's steps are
 next.** Goal: among the top in the Lean Kernel Arena. Pull request 653
-(424fe85) was merged at 00:24. Its Mathlib result comes with the site's
-build: https://arena.lean-lang.org/results.json.
+(424fe85) was merged at 00:24 and is on the board: 502 of 502, Mathlib
+667.1 G instructions (908.8 before), 21.03 s (22.92), 6.4 GB (5.3). Of the
+34 that accept Mathlib it is 22nd by instructions, as before, and 14th by
+time (16th before). The next ahead by instructions has 480.8 G.
 
 c746519 on this branch reads faster: slots of Copies near their parts, and
 seals by every worker (FASTER). Checks run in leanox-arena on Morrobay,
