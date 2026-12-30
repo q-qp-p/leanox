@@ -9,17 +9,24 @@ external prefer_huge : t -> unit = "leanox_prefer_huge" [@@noalloc]
 external fill : t -> (int [@untagged]) -> unit = "leanox_fill_boxed" "leanox_fill" [@@noalloc]
 let huge = 1 lsl 20   (* 4 MB, two huge pages *)
 
-let make n v : t =
-  let a = Bigarray.Array1.create Bigarray.Int32 Bigarray.C_layout n in
+let filled a n v : t =
   if n >= huge then prefer_huge a;
   fill a v; a
+let make n v = filled (Bigarray.Array1.create Bigarray.Int32 Bigarray.C_layout n) n v
+(* The runtime collects faster for every byte that [make] allocates, to
+   get back what garbage holds. For the tables a worker grows that is
+   work for nothing: they are in use until their owner gives them back
+   with [free]. One that is dropped instead is still found, but nothing
+   hastens it. *)
+external uncounted : int -> t = "leanox_uncounted"
+let make_owned n v = filled (uncounted n) n v
 (* [n] zeros in reserved address space: a page takes memory only once
    written, so the array may be far larger than what is used. *)
 external reserve_ : int -> t = "leanox_reserve"
 external unreserve : t -> unit = "leanox_unreserve"
 let reserve n = let a = reserve_ n in Gc.finalise unreserve a; a
-(* Give an array from [make] or [reserve] back at once; only for an
-   array no one else holds, since its reads are unchecked. *)
+(* Give an array from [make], [make_owned] or [reserve] back at once;
+   only for an array no one else holds, since its reads are unchecked. *)
 external free_made : t -> unit = "leanox_free" [@@noalloc]
 let free a = free_made a; unreserve a
 let[@inline] length (a : t) = Bigarray.Array1.dim a
@@ -48,7 +55,7 @@ let touch a from until =
 let longest = 0x7FFFFFFF
 
 (* A copy at least [extra] longer and at least twice as long. *)
-let grow (a : t) extra fill =
+let grow ?(make=make) (a : t) extra fill =
   let least = length a + extra in
   if least > longest then failwith "too many values: a table's places no longer fit 32 bits";
   let b = make (Int.min longest (length a + least)) fill in

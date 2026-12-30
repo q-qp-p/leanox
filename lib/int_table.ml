@@ -28,14 +28,15 @@ let[@inline] find t a b c =
 let rec add t a b c v =
   if 2 * t.used > t.mask then begin
     let old = t.slots in
-    t.slots <- Ints.make (2 * Ints.length old) 0;
+    t.slots <- Ints.make_owned (2 * Ints.length old) 0;
     t.mask <- 2 * t.mask + 1;
     t.used <- 0;
     for i = 0 to Ints.length old / 4 - 1 do
       let p = 4 * i in
       if Ints.get old p <> 0 then
         add t (Ints.get old p - 1) (Ints.get old (p+1)) (Ints.get old (p+2)) (Ints.get old (p+3))
-    done
+    done;
+    Ints.free old  (* only this table ever held it *)
   end;
   let slots = t.slots and mask = t.mask in
   let i = ref (index t a b c) and placed = ref false in
@@ -49,6 +50,9 @@ let rec add t a b c v =
       Ints.set slots (p+3) v; placed := true
     end else i := (!i + 1) land mask
   done
+
+(* Give the space back; the table cannot be used again. *)
+let give_back t = Ints.free t.slots
 
 (* Forget everything and keep the space. *)
 let clear t =

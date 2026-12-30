@@ -8316,3 +8316,39 @@ So sessions now hold 2^20 values. On all of Mathlib with 4 workers, three
 rounds: kernel 39.2, 38.5 and 38.7 s against 40.4, 40.6 and 38.2 with 2^18, and
 6.5 GB against 6.1. A lazier collector as well (`o=400`): 39.6, 38.5 and 37.2 s
 and 7.5 GB. Not worth the memory.
+
+## Tables the collector does not count (2026-12-29)
+
+The first 2 GB of Mathlib took 35 major collections, 15 of them while the
+kernel ran, though it promotes little. OxCaml's runtime counts the bytes of
+every Bigarray it allocates as "dependent memory", and collects faster for each
+of them. (`M` and `m` in OCAMLRUNPARAM change nothing here.) But a worker's
+table is in use until a larger one replaces it or the run ends.
+
+A trial left every `Ints` array uncounted. The version kept is more careful, for
+programs that make many workers in one process: the tables a worker starts with
+are counted as before, and only the ones it grows are not. An outgrown hash
+table is freed at once, and all the tables that grow when a run has its results.
+
+| Trial | 2^20 sessions | nothing counted |
+| --- | ---: | ---: |
+| 2 GB of Mathlib, one worker, callgrind | 168.9 G | 164.8 G |
+| of this, marking and sweeping | about 9 G | 6.4 G |
+| Mathlib, 4 workers, three rounds | 53.8, 49.3, 50.3 s | 50.2, 44.1, 48.6 s |
+| Peak memory | 6.5 GB | 7.2 GB |
+
+| Mathlib, 4 workers, three rounds | Total | Peak memory |
+| --- | ---: | ---: |
+| 2^20 sessions | 51.4, 51.8, 50.7 s | 6.4 to 6.6 GB |
+| nothing counted, outgrown hash tables freed | 51.2, 49.8, 47.4 s | 6.6 GB |
+| **the version kept** | 48.5, 49.4, 51.0 s | 6.6 to 6.7 GB |
+
+The gain in time is about 3%, close to the noise of these runs.
+
+Not kept: a minor heap of 4M words in place of 1M. It saves another 1.7 G on the
+piece, but Mathlib takes 1 to 3% longer.
+
+Looked at and left alone: `Record.number` takes 69 instructions for a number of
+up to eight digits, and its code has nothing to spare. Of the 114 M words the
+kernel allocates on the piece, 73 M are for inductive types, spread over the
+building of their recursors.

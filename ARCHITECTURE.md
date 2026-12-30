@@ -235,6 +235,8 @@ masks.
 
 **Numbers that fit.** Terms, values and places are kept in 32 bits. Each is bounded where it is made: `Store.numbered`, `Store.line_word`, `Ints.grow`. `tools/small-limits.sh` builds with far smaller limits, to try the code that refuses.
 
+**Tables with an owner.** The runtime collects faster for every Bigarray byte it allocates. The tables a worker grows are in use until its run ends, so `Ints.make_owned` allocates them without that count. An outgrown hash table is freed at once, and `Nbe.give_back` frees a worker's growing tables when the run has its results.
+
 **Trust.** Native arithmetic on literals is used only after `Primitive.check` has compared the definitions with the pinned ones, as before. Universe parameters are validated when a term is checked, and a cached check of a term that mentions universes is reused only by declarations with the same parameter list. Evaluation is only applied to terms that have been checked, and every beta step, unfolding and conversion draws from the declaration's step budget.
 
 [Kernel_nat](lib/kernel_nat.ml) applies Lean's `LEAN_NAT_MAX_SIZE`

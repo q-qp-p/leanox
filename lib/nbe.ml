@@ -177,6 +177,16 @@ let reset w =
   Dynarray.clear w.bigs; Hashtbl.reset w.big_ids;
   Dynarray.clear w.strs; Hashtbl.reset w.str_ids
 
+(* A longer copy of one of a worker's arrays, which [give_back] ends. *)
+let longer a extra = Ints.grow ~make:Ints.make_owned a extra 0
+
+(* Give back the tables that grow. The worker cannot be used again. *)
+let give_back w =
+  List.iter Ints.free [w.vals; w.vtab; w.spine; w.depths; w.stack];
+  List.iter Int_table.give_back
+    [w.lvl_ids; w.list_ids; w.sub_ids; w.level_eqs; w.equal; w.closed; w.masks; w.wides; w.arena_wides;
+     w.arena.S.decoded; w.arena.S.level_ids]
+
 (* What a worker counts. Each belongs to one domain, so counting costs
    an increment and nothing is shared. *)
 let evals = 0 and eval_misses = 1 and values = 2 and frames = 3 and infers = 4
@@ -446,7 +456,7 @@ let hash_value w id =
 
 let add_value w slot t a b c opened =
   let id = (get_nvals w) in
-  if val_width * id + val_width > Ints.length w.vals then w.vals <- Ints.grow w.vals val_width 0;
+  if val_width * id + val_width > Ints.length w.vals then w.vals <- longer w.vals val_width;
   let p = val_width * id in
   Ints.set w.vals p (t lor (if opened then 16 else 0));
   Ints.set w.vals (p+1) a; Ints.set w.vals (p+2) b; Ints.set w.vals (p+3) c;
@@ -455,13 +465,15 @@ let add_value w slot t a b c opened =
   Ints.set w.vtab slot (id + 1);
   if 2 * (get_nvals w) > Ints.length w.vtab - 1 then begin
     let size = 2 * Ints.length w.vtab in
-    let tab = Ints.make size 0 and mask = size - 1 in
+    let tab = Ints.make_owned size 0 and mask = size - 1 in
     for id = 0 to (get_nvals w) - 1 do
       let i = ref (hash_value w id land mask) in
       while Ints.get tab !i <> 0 do i := (!i + 1) land mask done;
       Ints.set tab !i (id + 1)
     done;
-    w.vtab <- tab
+    (* Whoever looked in the old table has the place [slot] from it, and
+       is done with it. *)
+    Ints.free w.vtab; w.vtab <- tab
   end;
   id
 
@@ -559,7 +571,7 @@ let intern_run w f before from lo m first stop =
     for j = first to stop - 1 do if is_open w (Ints.get stack j) then opened := true done;
     let start = get_nspine w + (if from = 0 then 0 else 1) in
     let top = start + m + k in
-    if top > Ints.length w.spine then w.spine <- Ints.grow w.spine (m + k + 1) 0;
+    if top > Ints.length w.spine then w.spine <- longer w.spine (m + k + 1);
     let spine = w.spine in
     if from > 0 then Ints.set spine (start - 1) before;
     for j = 0 to m - 1 do Ints.set spine (start + j) (Ints.get spine (lo + j)) done;
@@ -588,7 +600,7 @@ let rec mk_apps w v first stop =
 
 let reserve w n =
   let base = (get_sp w) in
-  if base + n > Ints.length w.stack then w.stack <- Ints.grow w.stack n 0;
+  if base + n > Ints.length w.stack then w.stack <- longer w.stack n;
   set_sp w (base + n);
   base
 
@@ -662,7 +674,7 @@ let[@inline] save ~near w t m top xs at =
 (* Where [n] more values go in the spine pool. *)
 let room_for_values w n =
   let start = get_nspine w in
-  if start + n > Ints.length w.spine then w.spine <- Ints.grow w.spine n 0;
+  if start + n > Ints.length w.spine then w.spine <- longer w.spine n;
   set_nspine w (start + n);
   start
 let any_open w start n =
@@ -771,7 +783,7 @@ let chain w t k =
 let open_local w ty =
   if ty < 0 || ty >= get_nvals w then fail "invalid local type";
   let size = Ints.length w.depths in
-  if ty >= size then w.depths <- Ints.grow w.depths (ty + 1 - size) 0;
+  if ty >= size then w.depths <- longer w.depths (ty + 1 - size);
   let rank = Ints.get w.depths ty in
   let v = intern w vfvar ty rank 0 true in
   if w.nlive = Array.length w.live then w.live <- grow w.live 1 0;

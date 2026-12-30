@@ -88,6 +88,11 @@ let finish_workers counts store evaluators =
       Array.iteri (fun i _ -> total.(i) <- total.(i) + Nbe.counted w i) Nbe.count_names) counts
   end) evaluators
 
+(* Once a run has its results, no domain works on it any more. After an
+   exception one might, and the collector gets the tables later. *)
+let give_back evaluators =
+  Array.iter (fun worker -> if Lazy.is_val worker then Nbe.give_back (Lazy.force worker)) evaluators
+
 (* An export checks inductive blocks and quotients on the original
    syntax. Ordinary declarations need syntax only for the comparisons
    against pinned primitive definitions. *)
@@ -107,8 +112,9 @@ let check_export ?counts ~jobs ~fuel ~syntax (store : Store.t) =
        | _ ->
            let env,decl = syntax slot in
            check_decl ~required ~fuel env (decl i)) in
-  Fun.protect ~finally:(fun () -> finish_workers counts store evaluators) (fun () ->
-    Schedule.run ~jobs ~name (Array.length store.decls) check)
+  let results = Fun.protect ~finally:(fun () -> finish_workers counts store evaluators) (fun () ->
+    Schedule.run ~jobs ~name (Array.length store.decls) check) in
+  give_back evaluators; results
 
 let run_export ~jobs ~fuel env =
   let decl i = Iarray.get env.decls i in
@@ -206,9 +212,10 @@ let run_store ?counts ?(trusted=fun _ -> false) ~jobs ~fuel (store : Store.t) =
   let is_block i = match (decl i).kind with
     | Store.Axiom | Defn _ | Thm _ | Opaque _ -> false
     | _ -> true in
-  Fun.protect ~finally:finish (fun () ->
+  let results = Fun.protect ~finally:finish (fun () ->
     Schedule.run ~jobs ~plan:(Schedule.for_store store) ~is_block ~name
-      (Array.length store.order) check)
+      (Array.length store.order) check) in
+  give_back evaluators; results
 
 (* An export read from a file is checked as an .olean file is: through
    the flat store, with its schedule. The per-declaration export path

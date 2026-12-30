@@ -119,10 +119,26 @@ value leanox_unreserve(value v)
   return Val_unit;
 }
 
-/* Free an array that Ints.make allocated, now rather than when the
-   collector finalizes it: its bytes are outside the heap, so they do not
-   hasten a collection. The array is left empty with no data, so the
-   finalizer frees nothing; the caller holds the only reference. */
+/* Ints.uncounted: n 32-bit integers with any contents, freed like those of
+   Bigarray.create once the array is unreachable. The runtime counts the
+   bytes of an array that is managed from the start, so this one becomes
+   managed after it is made. The finalizer subtracts them all the same,
+   but only from a statistic. */
+value leanox_uncounted(value n)
+{
+  size_t count = Long_val(n), bytes;
+  if (Long_val(n) < 0 || __builtin_mul_overflow(count, sizeof(int32_t), &bytes))
+    caml_invalid_argument("Ints.uncounted");
+  void *p = malloc(bytes);
+  if (p == NULL && bytes != 0) caml_raise_out_of_memory();
+  value v = caml_ba_alloc_dims(CAML_BA_INT32 | CAML_BA_C_LAYOUT | CAML_BA_EXTERNAL, 1, p, (intnat) count);
+  Caml_ba_array_val(v)->flags |= CAML_BA_MANAGED;
+  return v;
+}
+
+/* Free an array now rather than when the collector finds it. The array is
+   left empty with no data, so the finalizer frees nothing; the caller
+   holds the only reference. */
 value leanox_free(value v)
 {
   struct caml_ba_array *b = Caml_ba_array_val(v);
