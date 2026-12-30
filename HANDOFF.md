@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 14:50, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 16:12, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
@@ -32,15 +32,16 @@ container in the others' turns, until 30 December 00:00.
   2.3% fewer instructions, 350 MB more on Mathlib. Checked in full
   (/w/next/log-s20). Not in pull request 663.
 
-In work since 13:40: a worker's grown tables are not counted by the collector and
-are given back, outgrown ones at once and the rest after a run (FASTER, last
-section). Not committed yet: lib/ints.ml, compact_stubs.c, int_table.ml, nbe.ml,
-kernel.ml. Tree /w/next/ug; since 14:50 timings, full checks and valgrind's
-memcheck in /w/next/log-ug, done when all.done is there. The first version
-(tree uf) passed all but the suites, which my limit of 10 GB stopped:
-test/eval_command.py --oracle takes 9.6 GB with any version. The limit is 14 now.
+- 13cfd46, a worker's grown tables are not counted by the collector and are given
+  back (FASTER, last section): about 3% less time on Mathlib. Checked in full, and
+  valgrind's memcheck finds nothing (/w/next/log-ug). test/eval_command.py
+  --oracle takes 9.6 GB with any version, so the suites need a limit of 14 GB.
 
-Next: watch 663 (merge 16:17, results after it), then more per step of the
+Running: callgrind of 13cfd46 on the first 2 GB of Mathlib, /w/next/cgm/r_ug, done
+when /w/next/cgm/cgug.done is there (about 16:50).
+
+Next: once 663 is merged, a second pull request with 13cfd46, open before 23:17
+for the merge at 00:17. watch 663 (merge 16:17, results after it), then more per step of the
 kernel. Later pull requests: clone ~/.cache/leanox-check/arena-pr, remote `alexy`
 is the fork; only `version` and `rev` change.
 
