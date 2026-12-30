@@ -8343,7 +8343,8 @@ table is freed at once, and all the tables that grow when a run has its results.
 | nothing counted, outgrown hash tables freed | 51.2, 49.8, 47.4 s | 6.6 GB |
 | **the version kept** | 48.5, 49.4, 51.0 s | 6.6 to 6.7 GB |
 
-The gain in time is about 3%, close to the noise of these runs.
+The gain in time is about 3%, close to the noise of these runs. callgrind counts
+164.8 G for the version kept, as for the trial.
 
 Not kept: a minor heap of 4M words in place of 1M. It saves another 1.7 G on the
 piece, but Mathlib takes 1 to 3% longer.

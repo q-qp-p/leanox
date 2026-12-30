@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 16:12, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 16:45, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
@@ -9,7 +9,9 @@ On the board: 424fe85 (pull request 653, merged 00:24). 502 of 502, Mathlib
 667.1 G instructions, 21.03 s, 6.4 GB; of the 34 that accept Mathlib 22nd by
 instructions, 14th by time. The next ahead has 480.8 G.
 
-Not on the board, in this order on checkpoint/simp-index:
+8c67149 was merged at 16:37 (pull request 663); its results are being made.
+
+In this order on checkpoint/simp-index:
 - c746519, near slots and seals by every worker. Checked in full.
 - 9f8afbf, reading without an object for each record. Checked in full.
 - f14843e, closed values by substitution, memset. Checked in full.
@@ -37,11 +39,12 @@ container in the others' turns, until 30 December 00:00.
   valgrind's memcheck finds nothing (/w/next/log-ug). test/eval_command.py
   --oracle takes 9.6 GB with any version, so the suites need a limit of 14 GB.
 
-Running: callgrind of 13cfd46 on the first 2 GB of Mathlib, /w/next/cgm/r_ug, done
-when /w/next/cgm/cgug.done is there (about 16:50).
+callgrind on the first 2 GB of Mathlib: 164.8 G for 13cfd46, 172.8 G for 8c67149
+(/w/next/cgm/r_ug). Nothing is running in the container.
 
-Next: once 663 is merged, a second pull request with 13cfd46, open before 23:17
-for the merge at 00:17. watch 663 (merge 16:17, results after it), then more per step of the
+Next: the second pull request, with 13cfd46, opened 16:45 for the merge at 00:17;
+read the board for 8c67149 (https://arena.lean-lang.org/results.json);
+then more per step of the
 kernel. Later pull requests: clone ~/.cache/leanox-check/arena-pr, remote `alexy`
 is the fork; only `version` and `rev` change.
 
