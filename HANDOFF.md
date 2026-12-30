@@ -1,15 +1,15 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 16:45, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 17:05, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
 
-On the board: 424fe85 (pull request 653, merged 00:24). 502 of 502, Mathlib
-667.1 G instructions, 21.03 s, 6.4 GB; of the 34 that accept Mathlib 22nd by
-instructions, 14th by time. The next ahead has 480.8 G.
-
-8c67149 was merged at 16:37 (pull request 663); its results are being made.
+On the board since 17:00: 8c67149 (pull request 663). 502 of 502, Mathlib 594.1 G
+instructions, 17.35 s, 6.7 GB; of the 35 that accept Mathlib 22nd by
+instructions, 12th by time. Before it 424fe85: 667.1 G, 21.03 s. The next ahead
+has 480.8 G. Pull request 666 (13cfd46) waits for 00:17; by the first 2 GB it
+should come to about 567 G.
 
 In this order on checkpoint/simp-index:
 - c746519, near slots and seals by every worker. Checked in full.
@@ -43,7 +43,7 @@ callgrind on the first 2 GB of Mathlib: 164.8 G for 13cfd46, 172.8 G for 8c67149
 (/w/next/cgm/r_ug). Nothing is running in the container.
 
 Next: the second pull request, with 13cfd46, opened 16:45 for the merge at 00:17;
-read the board for 8c67149 (https://arena.lean-lang.org/results.json);
+read the board after it (https://arena.lean-lang.org/results.json);
 then more per step of the
 kernel. Later pull requests: clone ~/.cache/leanox-check/arena-pr, remote `alexy`
 is the fork; only `version` and `rev` change.
