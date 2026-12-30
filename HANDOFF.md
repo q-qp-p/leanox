@@ -1,6 +1,6 @@
 # LeanOx development handoff
 
-**2026-12-29 resume · 17:05, on Morrobay.** Goal: among the top in the Lean
+**2026-12-29 resume · 17:42, on Morrobay.** Goal: among the top in the Lean
 Kernel Arena. The session moved from Capitola to this machine at 02:58; the
 old folder of Morrobay is ~/src/leanox-morrobay-2026-12-29 (branch
 native-frontend, five commits that exist only there: keep it).
@@ -40,7 +40,12 @@ container in the others' turns, until 30 December 00:00.
   --oracle takes 9.6 GB with any version, so the suites need a limit of 14 GB.
 
 callgrind on the first 2 GB of Mathlib: 164.8 G for 13cfd46, 172.8 G for 8c67149
-(/w/next/cgm/r_ug). Nothing is running in the container.
+(/w/next/cgm/r_ug). Compiler options gain at most 0.4% (FASTER, last section).
+
+Rat's comparison of four checkers, 19:00 to 19:20 on 29 December: 8c67149 is being
+built in /w/next/arena-8c67149 (log /w/next/b8c.log); PluPlu gets its path and
+sha256. At 18:48 end my runs and pause5.sh; at 18:55 `docker update --cpus 16
+leanox-arena`, and back to 4 when Rat says so. Nothing heavy until then.
 
 Next: the second pull request, with 13cfd46, opened 16:45 for the merge at 00:17;
 read the board after it (https://arena.lean-lang.org/results.json);

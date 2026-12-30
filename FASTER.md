@@ -8353,3 +8353,23 @@ Looked at and left alone: `Record.number` takes 69 instructions for a number of
 up to eight digits, and its code has nothing to spare. Of the 114 M words the
 kernel allocates on the piece, 73 M are for inductive types, spread over the
 building of their recursors.
+
+## Compiler options (2026-12-29)
+
+LeanOx is compiled with `-O3` and nothing else. callgrind on the first 2 M lines
+of the Mathlib export, one worker:
+
+| Added to -O3 | Instructions |
+| --- | ---: |
+| nothing | 8.423 G |
+| `-regalloc irc` | 8.423 G |
+| `-regalloc gi` | 9.432 G |
+| `-vectorize` | 8.422 G |
+| `-O4` | 8.448 G |
+| the `-cfg-…` passes (peephole, shrink-wrap, merge, layout, propagation) | 8.386 G |
+| `-experimental-optimizations` | 8.400 G |
+| inline threshold 40, small functions 30 | 8.767 G |
+
+With `-flambda2-join-points` and `-flambda2-result-types-all-functions`, with or
+without the n-way join and deeper limits, the build fails; with them all the compiler (5.4.0-ox9) stops with a fatal error in ir_eval.ml. 0.4% is
+not worth a list of options.
